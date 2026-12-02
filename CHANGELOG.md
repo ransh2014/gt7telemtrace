@@ -4,6 +4,8 @@ All notable changes to TRACE are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+
+## [1.6.1] - 2026-12-02
 - **Fix: mirrored track maps** ([#1](https://github.com/ransh2014/gt7telemtrace/issues/1)). GT7's world is right-handed with Y up, so seen from above +Z points down the screen; most maps drew it pointing up, which mirrored the track (a clockwise circuit ran anticlockwise). Fixed in the Lap Analyst and Race Analyst replays, every chart map (Maps, Braking, Heat Maps, Sectors, Lap Lines, Surface), the lap/race cards, the video overlay, the 3D replay and its GIF export, the terminal replay and the LAN web dashboard, on the PC and on Android. The live track maps were already right. **Not verified** against a real lap yet; the website's shared-lap page (`lap.html`) is not part of this repo and still needs the same check.
 
 ## [1.6.0] - 2026-11-21
