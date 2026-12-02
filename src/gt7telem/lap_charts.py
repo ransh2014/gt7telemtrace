@@ -492,7 +492,8 @@ def _Lb_step(ax, df, x, y, lw=1.2, alpha=0.75):
     ax.step(df[x], df[y], color=ACC, lw=lw, alpha=alpha, ls="--", where="post")
 
 def _track_map(ax, df, col, cmap="turbo", title=""):
-    x, z = df["world_x"].values, df["world_z"].values
+    # -z: GT7 world is right-handed Y-up, so +Z points down the screen seen from above
+    x, z = df["world_x"].values, -df["world_z"].values
     v = df[col].values
     pts  = np.array([x, z]).T.reshape(-1,1,2)
     segs = np.concatenate([pts[:-1], pts[1:]], axis=1)
@@ -878,7 +879,7 @@ def draw_sectors(fig, df, dfb=None):
     if has:
         seg_colors = [plt.cm.tab10(i / max(na-1, 1)) for i in range(na)]
         for i, seg in enumerate(segs_a):
-            xi = seg["world_x"].values; zi = seg["world_z"].values
+            xi = seg["world_x"].values; zi = -seg["world_z"].values   # -z: see _track_map
             axs[2,0].plot(xi, zi, color=seg_colors[i], lw=2.2, alpha=0.9)
             mid = len(xi) // 2
             if mid < len(xi):

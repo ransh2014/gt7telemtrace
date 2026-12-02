@@ -658,7 +658,7 @@ object PlotRender {
         val cx = (L + R) / 2; val cy = (T + B) / 2
         val mx = (xmin + xmax) / 2; val mz = (zmin + zmax) / 2
         fun sx(v: Double) = cx + ((v - mx) * sc).toFloat()
-        fun sy(v: Double) = cy - ((v - mz) * sc).toFloat()
+        fun sy(v: Double) = cy + ((v - mz) * sc).toFloat()   // +Z down: GT7 world is right-handed Y-up
         pr.stroke.pathEffect = null
         pr.stroke.strokeCap = Paint.Cap.ROUND
         if (p.v != null && p.cmap != null && cb != null) {

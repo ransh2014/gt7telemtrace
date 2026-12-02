@@ -372,6 +372,7 @@ class Replay:
                                                   alpha=0.55, ls="--", zorder=7)
 
         self._ax.set_aspect("equal"); self._ax.autoscale()
+        self._ax.invert_yaxis()   # GT7 world is right-handed Y-up: +Z points down the screen seen from above
         title = f"Replay  ▷  {self._la_label}"
         if self._dfb is not None:
             title += f"  vs  {self._lb_label}"

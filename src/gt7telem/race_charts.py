@@ -492,7 +492,8 @@ def _Lb_step(ax, df, x, y, lw=1.2, alpha=0.75):
     ax.step(df[x], df[y], color=ACC, lw=lw, alpha=alpha, ls="--", where="post")
 
 def _track_map(ax, df, col, cmap="turbo", title=""):
-    x, z = df["world_x"].values, df["world_z"].values
+    # -z: GT7 world is right-handed Y-up, so +Z points down the screen seen from above
+    x, z = df["world_x"].values, -df["world_z"].values
     v = df[col].values
     pts  = np.array([x, z]).T.reshape(-1,1,2)
     segs = np.concatenate([pts[:-1], pts[1:]], axis=1)
@@ -864,7 +865,7 @@ def draw_laps(fig, df, dfb=None):
         seg_colors = [plt.cm.tab10(i / max(n_show-1, 1)) for i in range(n_show)]
         for i in range(n_show):
             seg = segs_a[i]
-            xi = seg["world_x"].values; zi = seg["world_z"].values
+            xi = seg["world_x"].values; zi = -seg["world_z"].values   # -z: see _track_map
             axs[2,0].plot(xi, zi, color=seg_colors[i], lw=1.4, alpha=0.85)
         axs[2,0].set_aspect("equal"); axs[2,0].axis("off")
         axs[2,0].set_title(f"Lap Lines (first {n_show})", color=FG, fontsize=9)

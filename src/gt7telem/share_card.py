@@ -199,6 +199,7 @@ def _draw_map(fig, spec):
         _blank(ax, "no GPS data in this file")
         return
     x, z, v = _arr(m.get("x")), _arr(m.get("z")), _arr(m.get("v"))
+    z = -z   # GT7 world is right-handed Y-up: +Z points down the screen seen from above
     if len(x) < 3 or not (len(x) == len(z) == len(v)):
         _blank(ax, "no GPS data in this file")
         return

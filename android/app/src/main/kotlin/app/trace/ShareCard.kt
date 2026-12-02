@@ -267,7 +267,7 @@ object ShareCard {
         val scale = min((r - l) / rx, (b - t) / rz)
         val xc = (xmin + xmax) / 2; val zc = (zmin + zmax) / 2
         fun px(a: Double) = ((l + r) / 2 + (a - xc) * scale).toFloat()
-        fun py(a: Double) = ((t + b) / 2 - (a - zc) * scale).toFloat()
+        fun py(a: Double) = ((t + b) / 2 + (a - zc) * scale).toFloat()   // +Z down: GT7 world is right-handed Y-up
         val vmin = v.min(); val vmax = v.max().takeIf { it != 0.0 } ?: 1.0
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 9f; strokeCap = Paint.Cap.ROUND }
         for (i in 0 until x.size - 1) {

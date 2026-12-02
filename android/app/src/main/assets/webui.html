@@ -384,7 +384,7 @@ function tmap(parent,pg,cls){
   var n=TRACK.length;if(n<2){x.fillStyle=css("--dim");x.font=12*d+"px sans-serif";x.textAlign="center";x.fillText("Drive a lap to draw the map",w/2,h/2);return}
   var x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;TRACK.forEach(function(p){x0=Math.min(x0,p[0]);x1=Math.max(x1,p[0]);z0=Math.min(z0,p[1]);z1=Math.max(z1,p[1])});
   var m=14*d,sc=Math.min((w-2*m)/Math.max(1,x1-x0),(h-2*m)/Math.max(1,z1-z0)),ox=(w-(x1-x0)*sc)/2,oy=(h-(z1-z0)*sc)/2;
-  function X(v){return ox+(v-x0)*sc}function Y(v){return h-oy-(v-z0)*sc}
+  function X(v){return ox+(v-x0)*sc}function Y(v){return oy+(v-z0)*sc}
   x.strokeStyle=css("--dim");x.lineWidth=3*d;x.lineJoin="round";x.beginPath();TRACK.forEach(function(p,i){i?x.lineTo(X(p[0]),Y(p[1])):x.moveTo(X(p[0]),Y(p[1]))});x.stroke();
   x.fillStyle=css("--k");x.strokeStyle=css("--bg");x.lineWidth=2*d;x.beginPath();x.arc(X(V.x),Y(V.z),7*d,0,7);x.fill();x.stroke()});
 }

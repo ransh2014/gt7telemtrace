@@ -472,9 +472,9 @@ class ReplayScreen(ModalScreen):
         plt.clear_figure()
         plt.theme("dark")
         step = max(1, len(self.df) // 600)
-        plt.scatter(self.df["world_x"].to_numpy()[::step].tolist(), self.df["world_z"].to_numpy()[::step].tolist(),
+        plt.scatter(self.df["world_x"].to_numpy()[::step].tolist(), (-self.df["world_z"].to_numpy()[::step]).tolist(),  # -z: right-handed Y-up world
                     marker="braille", color=(95, 179, 168))
-        plt.scatter([float(r["world_x"])], [float(r["world_z"])], marker="dot", color=(226, 69, 90))
+        plt.scatter([float(r["world_x"])], [-float(r["world_z"])], marker="dot", color=(226, 69, 90))
         plt.title("Track")
         plt.xticks([])
         plt.yticks([])

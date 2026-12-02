@@ -76,7 +76,7 @@ def export_gif(path, samples, size: int = 480, frames: int = 90, ms: int = 40) -
     cx, cz = (max(xs) + min(xs)) / 2, (max(zs) + min(zs)) / 2
 
     def pt(r):
-        return (size / 2 + (r[0] - cx) * sc, size / 2 - (r[2] - cz) * sc)
+        return (size / 2 + (r[0] - cx) * sc, size / 2 + (r[2] - cz) * sc)   # +Z down: GT7 world is right-handed Y-up
 
     vmax = max(r[3] for r in rows) or 1.0
 
@@ -132,7 +132,7 @@ const T=L[N-1][6]||1;
 let minx=1e9,maxx=-1e9,minz=1e9,maxz=-1e9,vmax=1;
 for(const r of L){minx=Math.min(minx,r[0]);maxx=Math.max(maxx,r[0]);minz=Math.min(minz,r[2]);maxz=Math.max(maxz,r[2]);vmax=Math.max(vmax,r[3])}
 const cxw=(minx+maxx)/2,czw=(minz+maxz)/2,span=Math.max(maxx-minx,maxz-minz,1);
-function proj(x,y,z,w,h){x-=cxw;z-=czw;
+function proj(x,y,z,w,h){x-=cxw;z=czw-z;
  const a=Math.cos(yaw),b=Math.sin(yaw);const X=x*a-z*b,Z=x*b+z*a;
  const c=Math.cos(pitch),s=Math.sin(pitch);
  const k=Math.min(w,h)*0.9/span*zoom;return[w/2+X*k,h/2-(y*c+Z*s)*k]}

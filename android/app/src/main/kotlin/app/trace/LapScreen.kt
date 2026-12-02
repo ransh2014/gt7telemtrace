@@ -298,7 +298,8 @@ private val SPEEDS = listOf(0.25, 0.5, 1.0, 2.0, 4.0, 8.0)
 
 private class MapXf(val minX: Double, val minZ: Double, val sc: Double, val ox: Double, val oy: Double, val h: Double) {
     fun x(wx: Double) = (ox + (wx - minX) * sc).toFloat()
-    fun y(wz: Double) = (h - (oy + (wz - minZ) * sc)).toFloat()
+    // GT7 world is right-handed Y-up: +Z points down the screen seen from above
+    fun y(wz: Double) = (oy + (wz - minZ) * sc).toFloat()
 }
 
 private fun mapXf(frames: List<Frame>, w: Double, h: Double): MapXf {

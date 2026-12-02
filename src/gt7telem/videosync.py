@@ -263,11 +263,12 @@ class HudRenderer:
         x0, x1, z0, z1 = float(xs.min()), float(xs.max()), float(zs.min()), float(zs.max())
         bx0, by0, bx1, by1 = self.map_box
         k = min((bx1 - bx0) / max(x1 - x0, 1e-6), (by1 - by0) / max(z1 - z0, 1e-6))
-        self._k, self._o = k, (bx0 + ((bx1 - bx0) - (x1 - x0) * k) / 2 - x0 * k, by0 + ((by1 - by0) - (z1 - z0) * k) / 2 + z1 * k)
-        return np.column_stack([xs * k + self._o[0], -zs * k + self._o[1]])
+        self._k, self._o = k, (bx0 + ((bx1 - bx0) - (x1 - x0) * k) / 2 - x0 * k, by0 + ((by1 - by0) - (z1 - z0) * k) / 2 - z0 * k)
+        # +z down the image: GT7 world is right-handed Y-up, so +Z points down the screen seen from above
+        return np.column_stack([xs * k + self._o[0], zs * k + self._o[1]])
 
     def _pt(self, x: float, z: float):
-        return x * self._k + self._o[0], -z * self._k + self._o[1]
+        return x * self._k + self._o[0], z * self._k + self._o[1]
 
     def render(self, st: State):
         img = self.base.copy()
