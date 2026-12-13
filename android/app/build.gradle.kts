@@ -9,8 +9,8 @@ android {
         applicationId = "app.trace.gt7"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1601
-        versionName = "1.6.1"
+        versionCode = 1602
+        versionName = "1.6.2"
     }
     val ks = System.getenv("TRACE_KEYSTORE")
     signingConfigs {

@@ -122,3 +122,14 @@ ID,Name,Base,Country,Category,Length,LongestStraight,ElevationDiff,Altitude,MinT
 2002,Eiger Nordwand Reverse,39,16,original,2436,250,90,2016,?,?,?,?,?,?,2,1,?,0,11,1
 2003,Yas Marina Circuit,40,21,circuit,5281,1233,11,2,0,0,0,0,0,0,1,0,?,0,16,1
 2004,Circuit Gilles-Villeneuve,41,14,circuit,4361,1173,5,13,?,?,?,?,?,?,1,0,?,0,14,1
+-2,Autumn Ring,42,2,circuit,2950,425,25,?,?,?,?,?,?,?,1,0,?,0,17,1
+-3,Autumn Ring Reverse,42,2,circuit,2950,425,25,?,?,?,?,?,?,?,1,1,?,0,17,1
+-4,Autumn Ring - Mini,42,2,circuit,1285,257,16,?,?,?,?,?,?,?,2,0,?,0,11,1
+-5,Autumn Ring - Mini Reverse,42,2,circuit,1285,257,16,?,?,?,?,?,?,?,2,1,?,0,11,1
+-6,Autumn Ring - East,42,2,circuit,5323,917,48,?,?,?,?,?,?,?,3,0,?,0,27,1
+-7,Autumn Ring - East Reverse,42,2,circuit,5323,917,48,?,?,?,?,?,?,?,3,1,?,0,27,1
+-8,Autumn Ring - West,42,2,circuit,6350,750,66,?,?,?,?,?,?,?,4,0,?,0,32,1
+-9,Autumn Ring - West Reverse,42,2,circuit,6350,750,66,?,?,?,?,?,?,?,4,1,?,0,32,1
+-10,Autumn Ring - GP,42,2,circuit,8723,917,64,?,?,?,?,?,?,?,5,0,?,0,42,1
+-11,Autumn Ring - GP Reverse,42,2,circuit,8723,917,64,?,?,?,?,?,?,?,5,1,?,0,42,1
+-12,Nurburgring Endurance II,24,5,circuit,23864,2135,300,?,?,?,?,?,?,?,7,0,?,0,85,0

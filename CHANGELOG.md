@@ -5,6 +5,11 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.6.2] - 2026-12-13
+**The new cars and tracks of GT7 update 1.73.** Data only; no code changes.
+- **Cars for GT7 1.73.** Added the seven new cars with their car IDs.
+- **Tracks for GT7 1.73.** Added the Autumn Ring (Autumn Ring, Mini, East, West and GP, each with its Reverse) and Nurburgring Endurance II to the track list, on PC and Android. Lengths and corner counts follow the official GT7 track list (the Mini length, 1,285 m, is from a press report). Not verified by driving them.
+
 ## [1.6.1] - 2026-12-02
 - **Fix: mirrored track maps** ([#1](https://github.com/ransh2014/gt7telemtrace/issues/1)). GT7's world is right-handed with Y up, so seen from above +Z points down the screen; most maps drew it pointing up, which mirrored the track (a clockwise circuit ran anticlockwise). Fixed in the Lap Analyst and Race Analyst replays, every chart map (Maps, Braking, Heat Maps, Sectors, Lap Lines, Surface), the lap/race cards, the video overlay, the 3D replay and its GIF export, the terminal replay and the LAN web dashboard, on the PC and on Android. The live track maps were already right. **Not verified** against a real lap yet; the website's shared-lap page (`lap.html`) is not part of this repo and still needs the same check.
 
