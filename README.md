@@ -175,7 +175,7 @@ The server side is `docs/supabase-shared-laps.sql`; see [Privacy & analytics](#p
 
 ### Tooling
 - `gt7telem-add-car` / `gt7telem-add-track` — add a missing car/track ID to the local database from the terminal (also runnable as `python -m gt7telem.add_car` / `python -m gt7telem.add_track`). Additions are saved beside `settings.json` (`car_ids_local.csv` / `course_ids_local.csv`), so they survive upgrades
-- Ships with **580+ cars** and **120+ tracks** pre-resolved out of the box; the car database is refreshed every time 10 or more new cars have been added since the last update
+- Ships with **590+ cars** and **130+ tracks** pre-resolved out of the box; the car database is refreshed every time 10 or more new cars have been added since the last update
 
 ### Community Leaderboard (Lap Analyst)
 - Submit any recorded lap to a public per-car, per-track leaderboard with one click; live Top-10 panel in the sidebar
