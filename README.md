@@ -13,6 +13,8 @@ A live telemetry dashboard, lap analyst, and race analyst for **Gran Turismo 7**
 
 Also published on PyPI as [`gt7tracetelem`](https://pypi.org/project/gt7tracetelem/) · Site: **[gt7trace.netlify.app](https://gt7trace.netlify.app)**
 
+![TRACE demo](https://raw.githubusercontent.com/ransh2014/gt7telemtrace/main/docs/demo.gif)
+
 > Community tool — not affiliated with, endorsed by, or connected to Polyphony Digital or Sony Interactive Entertainment.
 
 > **Project status:** actively maintained. Regular releases with bug fixes, car/track database refreshes (as [ddm999's gt7info](https://github.com/ddm999/gt7info) updates) and the occasional new feature.
