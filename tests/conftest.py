@@ -31,3 +31,19 @@ def _no_race_on_time(monkeypatch):
     from gt7telem.core import timed, udp
     monkeypatch.setattr(udp, "timed", timed.TimedRace())
     monkeypatch.setattr(udp, "_race_timed", False)
+
+
+@pytest.fixture(autouse=True)
+def _closed_windows_go_here(monkeypatch):
+    """A closed window must be freed on this thread: if Python frees it on a worker's, Tcl ends the whole run (seen on Python 3.10)."""
+    import gc
+    import tkinter
+    made, init = [], tkinter.Tk.__init__
+
+    def counted(self, *args, **kw):
+        made.append(1)
+        init(self, *args, **kw)
+    monkeypatch.setattr(tkinter.Tk, "__init__", counted)
+    yield
+    if made:
+        gc.collect()
