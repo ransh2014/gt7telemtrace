@@ -14,13 +14,17 @@ import math
 import os
 import threading
 import time
+from array import array
 from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from .. import lapclean, leaderboard
-from .. import udp as telem
+from ..data import trackshape
+from ..laps import habits, lapclean
+from ..online import leaderboard
+from . import udp as telem
+from .samplelog import SampleLog, dump_recording
 
 # ── rates and thresholds (the Dashboard re-exports these) ────────────────────────────────────────────────────────
 RECORD_TAP_SLACK_S = 0.004
@@ -28,6 +32,8 @@ RECORD_QUEUE_MAX = 6000
 AUTO_LAP_MIN_KPH = 5.0
 AUTO_LAP_ARM_HOLD_S = 1.5
 AUTO_LAP_LEAVE_HOLD_S = 3.0
+REPLAYS = "replays"                # subfolder of a track's folder for laps recorded from GT7 replays
+REPLAY_LINE_M = 80.0              # a replayed lap starts and ends this close to the finish line
 RACE_SAMPLE_WARN = 150_000
 RACE_SAMPLE_MAX = 400_000
 SKIPPED = Path("skipped")          # returned by a save that was deliberately not written (junk / duplicate)
@@ -51,14 +57,16 @@ def thin_accept(due, now, dt):
     return True, nxt
 
 
-def auto_lap_in_session(d):
-    if d.get("loading") or not d.get("car_on_track", False):
+def auto_lap_in_session(d, replay=False):
+    if replay:                       # GT7 doesn't always say a replay is on track, and a replayed race is fine too
+        return not d.get("loading")
+    if d.get("loading") or not d.get("car_on_track", False) or telem.timed.racing(d):
         return False
     return int(d.get("total_laps") or 0) == 0
 
 
-def auto_lap_can_arm(d):
-    if d.get("paused") or not auto_lap_in_session(d):
+def auto_lap_can_arm(d, replay=False):
+    if d.get("paused") or not auto_lap_in_session(d, replay):
         return False
     return float(d.get("speed_kmh") or 0.0) >= AUTO_LAP_MIN_KPH
 
@@ -90,6 +98,7 @@ class Session:
     race_start_t = 0.0
     paused = False
     paused_at = None
+    replay = False           # watching a GT7 replay: its laps are kept apart and never count as yours
 
     def __init__(self):
         self.samples, self.laps_saved, self.race_samples = [], [], []
@@ -177,6 +186,7 @@ def sample_dict(d, start_t, now=None):
         "brake_filtered": _f("brake_filtered"),
         "surface_type": "".join(d.get("surface_type") or []),
         "current_lap_ms": _i("current_lap_ms"),
+        "last_lap_ms": _i("last_lap_ms"),
         "wheel_steering_angle_l": _f_tuple(d.get("wheel_steering_angle"), 0),
         "wheel_steering_angle_r": _f_tuple(d.get("wheel_steering_angle"), 1),
         "wheel_base": _f("wheel_base"),
@@ -193,13 +203,14 @@ def lap_distance(samples):
                for i in range(1, len(samples)))
 
 
-def build_lap_data(ts, track, car, ui_track, ui_car, lap_s, samples, incomplete, gear_ratios, tyre_radius_m):
+def build_lap_data(ts, track, car, ui_track, ui_car, lap_s, samples, incomplete, gear_ratios, tyre_radius_m, replay=False):
     return {
         "recorded_at": ts, "track": track, "car": car,
         "track_display": ui_track or track, "car_display": ui_car or car,
         "lap_time_s": round(lap_s, 3), "lap_distance_m": round(lap_distance(samples), 1),
-        "total_samples": len(samples), "incomplete": incomplete, "physics_era": leaderboard.PHYSICS_ERA,
+        "total_samples": len(samples), "incomplete": incomplete, "clean": habits.is_clean(samples), "physics_era": leaderboard.PHYSICS_ERA,
         "gear_ratios": gear_ratios, "tyre_radius_m": round(float(tyre_radius_m or 0.0), 4), "samples": samples,
+        **({"replay": True} if replay else {}),
     }
 
 
@@ -220,7 +231,7 @@ def save_json(path, data, what, log=print, fallback=True):
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(data, f, separators=(",", ":"))
+                dump_recording(data, f)
             os.replace(tmp, target)
         except Exception as e:
             log(f"SAVE FAILED: couldn't write {what} to {target.parent} ({e})")
@@ -279,6 +290,7 @@ class ReferenceStore:
         self.cache["key"] = None
 
     def samples(self, track, car_safe):
+        """The reference lap's times, in track_position order (cache["positions"]). Only those two are kept."""
         key = (track, car_safe)
         c = self.cache
         now = time.monotonic()
@@ -300,8 +312,8 @@ class ReferenceStore:
                 ss = sorted((s for s in ref.get("samples", []) if isinstance(s, dict)),
                             key=lambda s: float(s.get("track_position") or 0))
                 if ss and leaderboard.is_current_era(ref):
-                    samples = ss
-                    positions = [float(s.get("track_position") or 0) for s in ss]
+                    positions = array("d", (float(s.get("track_position") or 0) for s in ss))
+                    samples = array("d", (math.nan if s.get("t") is None else float(s["t"]) for s in ss))
             except Exception:
                 samples = positions = None
         c.update(key=key, samples=samples, positions=positions, mtime=mtime, checked=now)
@@ -315,9 +327,8 @@ class ReferenceStore:
         pos = self.cache["positions"]
         j = bisect.bisect_left(pos, track_pos)
         cands = [k for k in (j - 1, j) if 0 <= k < len(pos)]
-        nearest = ref[min(cands, key=lambda k: abs(pos[k] - track_pos))]
-        t = nearest.get("t")
-        return None if t is None else elapsed - t
+        t = ref[min(cands, key=lambda k: abs(pos[k] - track_pos))]
+        return None if math.isnan(t) else elapsed - t
 
 
 # ── the recorder ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -353,10 +364,10 @@ class AutoLapState:
 def auto_lap_decide(s, st, d, now, enabled):
     """One ~10 Hz look at the auto-lap rules. Returns None, ("disarm", why) or ("arm",). The caller does the side
     effects (button text, log, start_lap); `st` is updated here. Shared by the Dashboard and the terminal Recorder."""
-    if not enabled:
+    if not enabled and not s.replay:
         st.since = None
         return ("disarm", "turned off") if st.active else None
-    in_session = auto_lap_in_session(d)
+    in_session = auto_lap_in_session(d, s.replay)
     if not in_session:
         st.block = False
     if st.active:
@@ -370,7 +381,7 @@ def auto_lap_decide(s, st, d, now, enabled):
     if s.recording or s.waiting or s.race_recording or s.paused or st.block:
         st.since = None
         return None
-    if not auto_lap_can_arm(d):
+    if not auto_lap_can_arm(d, s.replay):
         st.since = None
         return None
     if st.since is None:
@@ -382,10 +393,49 @@ def auto_lap_decide(s, st, d, now, enabled):
     return None
 
 
+def lap_folder(laps_folder, track, replay):
+    """Where a lap is saved. Replays get their own folder, which nothing that counts your laps ever looks in."""
+    folder = Path(laps_folder) / track
+    return folder / REPLAYS if replay else folder
+
+
+def replay_lap_ms(samples, last_lap_ms=0) -> int | None:
+    """The time of a replay that stopped at the finish line, before GT7 counted the lap: None when it isn't a whole lap.
+    GT7's own time is used when it is about this lap."""
+    if len(samples) < 100:
+        return None
+    x, z = [s.get("world_x") or 0.0 for s in samples], [s.get("world_z") or 0.0 for s in samples]
+    layout = trackshape.layout_of(x, z)
+    if layout is None:
+        return None
+    line = trackshape.path(layout)[0]
+    if max(math.dist((x[0], z[0]), line), math.dist((x[-1], z[-1]), line)) > REPLAY_LINE_M:
+        return None
+    ms = round(1000 * (samples[-1]["t"] - samples[0]["t"]))
+    return int(last_lap_ms) if last_lap_ms and abs(last_lap_ms - ms) <= 1500 else ms
+
+
 def race_begin(s, now):
     """Start a race recording in the Session. Returns the start time."""
-    s.race_samples, s.race_start_t, s.race_recording = [], now, True
+    s.race_samples, s.race_start_t, s.race_recording = SampleLog(), now, True
     return now
+
+
+def race_flag(s, d, now):
+    """Keep the packet that crossed the finish line: without it the last lap has no end and counts as partial."""
+    if not s.race_recording or not d or d.get("race_abandoned") or not s.race_samples:
+        return
+    if int(d.get("lap_number") or 0) > s.race_samples[-1]["lap_number"]:
+        s.race_samples.append(sample_dict(d, s.race_start_t, now))
+
+
+def laps_driven(samples):
+    """Laps in a race recording: not the roll to the line, nor the single sample past the flag."""
+    count = {}
+    for x in samples:
+        n = int(x.get("lap_number") or 0)
+        count[n] = count.get(n, 0) + 1
+    return sum(1 for n, c in count.items() if n > 0 and c >= 3)
 
 
 def race_end(s):
@@ -435,7 +485,7 @@ def lap_step(s, d, now, log, on_state, save):
     except (TypeError, ValueError):
         lap = s.prev_lap
     if s.waiting:
-        if lap > s.prev_lap:
+        if lap > s.prev_lap and lap >= 1:
             s.waiting, s.recording, s.start_t, s.prev_lap = False, True, now, lap
             on_state("recording")
             log(f"Start line crossed -- recording lap {lap}")
@@ -485,13 +535,14 @@ class Recorder:
         """Receive thread, once per good packet: thin to the record rate and queue."""
         if self.s.paused:
             return
-        dt = 1.0 / max(self.h.rate(), 1)
+        hz = self.h.rate()
+        dt = 1.0 / max(hz, 1)
         if self.s.recording or self.s.waiting:
             ok, self.rec_due = thin_accept(self.rec_due, mono, dt)
             if ok:
                 self.q.append(("lap", mono, dict(d)))
         if self.s.race_recording:
-            ok, self.rec_due_race = thin_accept(self.rec_due_race, mono, dt)
+            ok, self.rec_due_race = thin_accept(self.rec_due_race, mono, 1.0 / max(telem.timed.rate(hz, d), 1))
             if ok:
                 self.q.append(("race", mono, dict(d)))
 
@@ -563,12 +614,13 @@ class Recorder:
         race_step(self.s, d, now, self.h.rate(), self.h.log, self.stop_race)
 
     def on_race_start(self):
-        if not self.s.race_recording:
+        if not self.s.race_recording and not self.s.replay:
             self.start_race()
             self.h.log("Auto: race start detected -- recording started")
 
-    def on_race_end(self):
+    def on_race_end(self, d=None):
         if self.s.race_recording:
+            race_flag(self.s, d, time.monotonic())
             self.h.log("Auto: race end detected -- stopping recording")
             self.stop_race(notify_end=True)
 
@@ -586,11 +638,14 @@ class Recorder:
     # -- auto lap --------------------------------------------------------------------------------
     def auto_lap_disarm(self, why):
         s = self.s
-        n = len(s.samples)
+        samples, n = s.samples, len(s.samples)
         s.recording = s.waiting = False
         s.samples = []
         self.auto.reset()
         self.h.state("idle")
+        if s.replay and samples and replay_lap_ms(samples, telem.get_int("last_lap_ms")):
+            self.save_lap(samples, None, incomplete=True, background=True)
+            return
         self.h.log(f"Auto lap: {why}" + (f" -- partial lap ({n} samples) discarded" if n else ""))
 
     def auto_lap_step(self, d, now):
@@ -626,6 +681,10 @@ class Recorder:
 
     def save_lap(self, samples, lap_time_ms=None, incomplete=False, background=False, final=True):
         h, s = self.h, self.s
+        replay = s.replay
+        if replay and incomplete:
+            lap_time_ms = replay_lap_ms(samples, telem.get_int("last_lap_ms"))
+            incomplete = lap_time_ms is None
         gt7 = bool(lap_time_ms and lap_time_ms > 0)
         secs = (lap_time_ms / 1000.0) if gt7 else max(0.0, time.monotonic() - s.start_t)
         why = lapclean.junk_reason(samples, secs, lap_distance(samples) if len(samples) > 1 else 0.0)
@@ -644,7 +703,7 @@ class Recorder:
         car_safe = telem.sanitize(car)
         folder = Path(h.laps_folder())
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-        lap_path = folder / track / f"{car_safe}_{ts}.json"
+        lap_path = lap_folder(folder, track, replay) / f"{car_safe}_{ts}.json"
         ref = reference_path(folder, track, car_safe)
         h.log(f"Lap time: {ms_to_laptime(int(secs * 1000))}  ({'GT7' if gt7 else 'elapsed'}, {len(samples)} samples"
               f"{'  INCOMPLETE' if incomplete else ''})")
@@ -653,8 +712,8 @@ class Recorder:
         fuel_used = (samples[0].get("fuel_remaining", 0) - samples[-1].get("fuel_remaining", 0)) if samples else 0.0
 
         def work():
-            data = build_lap_data(ts, track, car, ui_track, ui_car, secs, samples, incomplete, list(ratios), radius)
-            is_pb = (not incomplete and gt7 and is_new_pb(folder, track, car_safe, secs))
+            data = build_lap_data(ts, track, car, ui_track, ui_car, secs, samples, incomplete, list(ratios), radius, replay)
+            is_pb = (not incomplete and gt7 and not replay and is_new_pb(folder, track, car_safe, secs))
             saved = save_json(lap_path, data, "lap", h.log)
             meta = {k: v for k, v in data.items() if k != "samples"}
             meta["fuel_used"] = round(max(0.0, fuel_used), 2)
@@ -670,7 +729,7 @@ class Recorder:
             self.last_saved.append(saved)
             h.log(f"Saved: {saved}")
             h.lap_saved(meta, is_pb)
-            if incomplete or saved != lap_path:
+            if incomplete or replay or saved != lap_path:
                 return saved
             if is_pb:
                 write_pb(folder, track, car_safe, ui_car or car, secs, ts, h.log)

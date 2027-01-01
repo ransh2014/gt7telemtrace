@@ -8,9 +8,9 @@ from pathlib import Path
 import pytest
 from _fixtures import full_lap_data
 
-from gt7telem import labels as L
-from gt7telem import sharelink as sl
 from gt7telem.core import actions
+from gt7telem.look import labels as L
+from gt7telem.online import sharelink as sl
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src" / "gt7telem"
@@ -251,7 +251,7 @@ def _body(text, start, until):
 
 
 def test_front_ends_confirm_before_they_upload():
-    tk = _body((SRC / "lap_analyst.py").read_text(encoding="utf-8"), "def _share_link(self):", "def _after_share")
+    tk = _body((SRC / "windows" / "lap_analyst.py").read_text(encoding="utf-8"), "def _share_link(self):", "def _after_share")
     assert tk.index("askyesno") < tk.index("share_lap_link") and "sharelink.CONFIRM_TEXT" in tk
     tui = _body((SRC / "tui" / "app.py").read_text(encoding="utf-8"), "async def _share(self):", "async def _unshare")
     assert tui.index("CONFIRM_TEXT") < tui.index('!= "YES"') < tui.index("share_lap_link")

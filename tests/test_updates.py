@@ -1,7 +1,7 @@
 """The launcher's update check: numeric version comparison and the current / available / nothing decision."""
 import pytest
 
-from gt7telem import updates
+from gt7telem.online import updates
 
 
 def test_numeric_not_text_comparison():

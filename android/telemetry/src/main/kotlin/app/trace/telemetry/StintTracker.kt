@@ -10,7 +10,7 @@ class StintTracker {
     data class Snapshot(
         val fuelPerLap: Double?, val fuelBasisLaps: Int, val lapsOfFuel: Double?, val spareLaps: Double?,
         val stopNeeded: Boolean?, val pitByLap: Int?, val stintAge: Int, val stintCleanLaps: Int,
-        val paceLossS: Double?, val trendSPerLap: Double?, val tyreState: String?, val heat: Heat?,
+        val paceLossS: Double?, val trendSPerLap: Double?, val tyreState: String?, val heat: Heat?, val lapsToRun: Int? = null,
     )
 
     private class HeatAcc { var n = 0; var hot = 0; var cold = 0; var front = 0.0; var rear = 0.0 }
@@ -79,14 +79,14 @@ class StintTracker {
 
     fun snapshot(): Snapshot {
         val fpl = median(fuelLaps)
-        var lapsOfFuel: Double? = null; var spare: Double? = null; var stop: Boolean? = null; var pitBy: Int? = null
+        var lapsOfFuel: Double? = null; var spare: Double? = null; var stop: Boolean? = null; var pitBy: Int? = null; var toRun: Int? = null
         if (fpl != null && fpl > 0 && lastFuel != null) {
             lapsOfFuel = lastFuel!! / fpl
             val lap = prevLap
             val isRace = totalLaps > 0 && lap in 1..totalLaps
             if (isRace && lapStartFuel != null) {
-                val lapsToRun = totalLaps - lap + 1
-                spare = lapStartFuel!! / fpl - lapsToRun
+                toRun = totalLaps - lap + 1
+                spare = lapStartFuel!! / fpl - toRun
                 stop = spare < FUEL_SAFETY_LAPS
             } else stop = true
             if (stop == true) {
@@ -105,7 +105,7 @@ class StintTracker {
             }
             if (valid.size >= TREND_MIN_LAPS) trend = theilSen(valid)
         }
-        return Snapshot(fpl, fuelLaps.size, lapsOfFuel, spare, stop, pitBy, stintAge, clean, loss, trend, state, lastHeat)
+        return Snapshot(fpl, fuelLaps.size, lapsOfFuel, spare, stop, pitBy, stintAge, clean, loss, trend, state, lastHeat, toRun)
     }
 
     companion object {

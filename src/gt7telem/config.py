@@ -21,7 +21,8 @@ __all__ = ["load", "save", "remember_good_ip", "PS_IP", "LAPS_FOLDER", "SAMPLE_R
            "SUPABASE_ACCESS_TOKEN", "SUPABASE_REFRESH_TOKEN", "SUPABASE_USER_ID", "ONBOARDING_DONE",
            "METRICS_ENABLED", "METRICS_PORT", "METRICS_BIND_ALL",
            "WEBUI_ENABLED", "WEBUI_PORT", "WEBUI_BIND_ALL", "WEBUI_HZ",
-           "THEME", "NOTIFY_ENABLED", "VOICE_ENABLED", "GHOST_ENABLED", "UPDATE_CHECK_ENABLED", "AUTO_LAP_ENABLED", "KEEP_AWAKE_ENABLED", "LLM_ENABLED", "FFMPEG_PATH", "data_dir", "backup_laps",
+           "THEME", "NOTIFY_ENABLED", "VOICE_ENABLED", "GHOST_ENABLED", "UPDATE_CHECK_ENABLED", "AUTO_LAP_ENABLED", "KEEP_AWAKE_ENABLED", "LLM_ENABLED", "FFMPEG_PATH", "FORWARD_TO", "VOICE_PERSONA",
+           "UNITS", "SHIFT_BEEP", "SHIFT_RPM", "BEST_SOUND", "BEST_SOUND_FILE", "GOAL_LAPS", "GOAL_CLEAN", "RACE_ON_TOP", "CHASE", "COMMENTATOR", "ACCENT", "data_dir", "backup_laps",
            "ensure_ca_bundle", "explain_error", "MONO", "install_mac_buttons"]
 
 _SUPABASE_SECRET_KEYS = ("SUPABASE_ACCESS_TOKEN", "SUPABASE_REFRESH_TOKEN", "SUPABASE_USER_ID")
@@ -123,7 +124,7 @@ _SETTINGS_FILE = _base_dir() / "settings.json"
 
 def data_dir() -> Path:
     """The TRACE data folder: where settings.json lives (and where the optional AI model is kept)."""
-    return _SETTINGS_FILE.parent
+    return DEMO_DATA or _SETTINGS_FILE.parent
 _KEY_FILE = _base_dir() / ".settings.key"
 
 
@@ -279,9 +280,66 @@ _DEFAULTS = {
     # by default; turning it on shows a warning first and only then downloads the model. See llm.py.
     # Switch: the LOCAL AI WORDING checkbox in the Dashboard header / the terminal UI's Settings.
     "LLM_ENABLED": False,
+    # Backup Laps (the link on the launcher): the folder the zips go to (empty = ~/TRACE/backups) and how often to make one
+    # by itself when TRACE opens (0 = never). See backup.py.
+    "BACKUP_FOLDER": "",
+    "BACKUP_EVERY_DAYS": 0,
     # Video sync (Lap Analyst "Export video overlay"): full path to ffmpeg (or the folder holding it) when it is not on PATH.
     # Empty = look on PATH. ffmpeg is an optional, separate install; without it the tool just says so.
     "FFMPEG_PATH": "",
+    # Packet forwarding: GT7 only streams to one program per console, so a second tool (SimHub, another dashboard)
+    # can't listen on UDP 33740 at the same time. Each "host:port" here gets a copy of every telemetry datagram TRACE
+    # receives, unchanged (still encrypted, exactly as the console sent it). Empty = forward nothing. See udp.py.
+    "FORWARD_TO": [],
+    # Who speaks the Dashboard's voice lines: "standard", "engineer", "coach" or "terse" (see voice.PERSONAS). Applied at startup.
+    "VOICE_PERSONA": "standard",
+    # The Dashboard's MORE window (extras_ui.py). Everything that makes a noise is off until you switch it on.
+    "UNITS": "metric",                        # metric (km/h, °C) or imperial (mph, °F); recordings always stay metric
+    "SHIFT_BEEP": False,
+    "SHIFT_RPM": {},                          # {car: rpm}; a car that isn't here beeps at GT7's own shift light
+    "BEST_SOUND": "off",                      # off / cheer / file, played when a lap beats your best
+    "BEST_SOUND_FILE": "",
+    "GOAL_LAPS": 0,                           # laps to drive today, 0 = no goal
+    "GOAL_CLEAN": True,                       # only laps that stayed on the road count
+    "RACE_ON_TOP": False,                     # keep the race screen above every other window
+    "CHASE": {},                              # the lap the live DELTA is measured against: {path, who, time_s, track, car} (laps/challenge.py)
+    "COMMENTATOR": False,                     # call GT7 replays out loud, like the TV
+    "ACCENT": "red",                          # TRACE's own colour (theme.ACCENTS); counts from the next start
+    # Race engineer (1.7.0): the strategy planner and live voice. Times in seconds, refuel rate in fuel units/second.
+    "RACE_ENGINEER": True,
+    "ENGINEER_CHATTINESS": "normal",          # quiet / normal / chatty
+    "ENGINEER_TYRE_WEAR": "ask",              # ask / on / off
+    "ENGINEER_COMPOUND": "Medium",            # tyres on the car at the start (GT7 does not send it)
+    "ENGINEER_PIT_LOSS_S": 20.0,
+    "ENGINEER_REFUEL_RATE": 10.0,
+    "ENGINEER_TYRE_CHANGE_S": 4.0,
+    "ENGINEER_LEARN_PITS": True,              # time real stops per track and use those instead of the three above
+    "ENGINEER_FLASH": True,                   # flash the high beams to ask; what 2 to 5 flashes do (extras.FLASH_CHOICES)
+    "ENGINEER_FLASH_2": "box_now",
+    "ENGINEER_FLASH_3": "box",
+    "ENGINEER_FLASH_4": "new_tyres",
+    "ENGINEER_FLASH_5": "boxing",
+    "ENGINEER_PIT_HELPER": True,              # "go, go, go" when the fuel is in, then a cold tyre warning
+    "ENGINEER_PUSH": True,                    # near the end, says when there is fuel to spare
+    "ENGINEER_DELTA": True,                   # "two tenths up" during a lap
+    "ENGINEER_HEADS_UP": True,                # a tip just before the corner that keeps costing time
+    "REVIEW_SPEAK": True,                     # two spoken lines about each saved practice lap (needs VOICE ALERTS on)
+    "ENGINEER_QUALI": False,                  # qualifying mode: your time at the line and whether to go again
+    "ENGINEER_TRAIN_TURN": 0,                 # corner trainer: the turn to work on, 0 = off
+    "ENGINEER_TARGET_S": 0.0,                 # target lap time in seconds, 0 = none
+    "ENGINEER_OVERTAKES": True,               # places gained and lost in the debrief
+    "ENGINEER_TYRE_LIFE": True,               # "about 5 good laps left", from your pace
+    "ENGINEER_MISTAKES": True,                # spins, lock-ups and going off, with what they cost
+    "ENGINEER_FULL": False,                   # every engineer button on the Dashboard instead of the slim strip
+    "ENGINEER_MOOD": True,                    # one calm word when the driving gets ragged, then fewer tips for two laps
+    "ENGINEER_ENDURANCE": True,               # hourly updates in races over an hour, a break reminder every two hours
+    "ENGINEER_PERSONALITY": "standard",       # standard / chill / hype / strict
+    "ENGINEER_VOICE": "",                     # part of a Windows voice's name; empty = pick the best one
+    "ENGINEER_VOICE_SPEED": 1.0,
+    "ENGINEER_VOICE_VOLUME": 1.0,
+    "ENGINEER_MANDATORY_STOPS": 0,
+    "ENGINEER_REQUIRED": "",                  # comma separated compounds that must be used
+    "ENGINEER_RACE_MINUTES": 0.0,               # set for a timed race; 0 uses GT7's lap count
 }
 
 def remember_good_ip(ip: str) -> list:
@@ -321,6 +379,14 @@ def _coerce(key: str, value):
             except ValueError:
                 return default
         return default
+    if isinstance(default, float):
+        try:
+            n = default if isinstance(value, bool) else float(value)
+        except (TypeError, ValueError):
+            return default
+        return n if n == n and abs(n) != float("inf") else default
+    if isinstance(default, dict):
+        return value if isinstance(value, dict) else dict(default)
     if isinstance(default, list):
         if isinstance(value, list):
             return [x for x in value if isinstance(x, str)]
@@ -356,6 +422,10 @@ def _read_raw():
     return {}, True
 
 
+OVERRIDES: dict = {}   # what the demo switches while it runs; never written to settings.json
+DEMO_DATA: Path | None = None   # and where its other files go instead of your data folder
+
+
 def load() -> dict:
     data, _ok = _read_raw()
     merged = dict(_DEFAULTS)
@@ -364,6 +434,7 @@ def load() -> dict:
         merged[k] = _coerce(k, merged[k])
     for k in _SUPABASE_SECRET_KEYS:
         merged[k] = _decrypt(merged.get(k, ""))
+    merged.update(OVERRIDES)
     return merged
 
 
@@ -394,6 +465,11 @@ def save(**kwargs) -> bool:
     defaults (like the absolute laps folder) are not frozen into the file.
     Secrets not passed in keep their stored ciphertext untouched, so a
     failed decrypt can never turn into an empty value written back."""
+    if DEMO_DATA:                                                   # a switch flipped in the demo ends with the demo
+        OVERRIDES.update({k: v for k, v in kwargs.items() if k not in _SUPABASE_SECRET_KEYS})
+        kwargs = {k: v for k, v in kwargs.items() if k in _SUPABASE_SECRET_KEYS}   # a renewed sign-in must not get lost
+        if not kwargs:
+            return True
     data, ok = _read_raw()
     if not ok:
         return False
@@ -436,10 +512,24 @@ AUTO_LAP_ENABLED = _cfg["AUTO_LAP_ENABLED"]
 KEEP_AWAKE_ENABLED = _cfg["KEEP_AWAKE_ENABLED"]
 LLM_ENABLED = _cfg["LLM_ENABLED"]
 FFMPEG_PATH = _cfg["FFMPEG_PATH"]
+FORWARD_TO = _cfg["FORWARD_TO"]
+VOICE_PERSONA = _cfg["VOICE_PERSONA"]
+UNITS = _cfg["UNITS"]
+SHIFT_BEEP = _cfg["SHIFT_BEEP"]
+SHIFT_RPM = _cfg["SHIFT_RPM"]
+BEST_SOUND = _cfg["BEST_SOUND"]
+BEST_SOUND_FILE = _cfg["BEST_SOUND_FILE"]
+GOAL_LAPS = _cfg["GOAL_LAPS"]
+GOAL_CLEAN = _cfg["GOAL_CLEAN"]
+RACE_ON_TOP = _cfg["RACE_ON_TOP"]
+CHASE = _cfg["CHASE"]
+COMMENTATOR = _cfg["COMMENTATOR"]
+ACCENT = _cfg["ACCENT"]
 
 
-def backup_laps() -> "Path | None":
-    """Zip the whole laps folder to ~/TRACE/backups/laps_backup_<ts>.zip and
+def backup_laps(auto: bool = False) -> "Path | None":
+    """Zip the whole laps folder to laps_backup_<ts>.zip (laps_auto_<ts>.zip when `auto`) in the
+    chosen backup folder (BACKUP_FOLDER, default ~/TRACE/backups; see backup.py) and
     return the path, or None if there's nothing to back up / it fails.
     Local-only, no network -- a simple safety net against a deleted laps
     folder, disk wipe, or moving to a new machine by hand."""
@@ -447,16 +537,21 @@ def backup_laps() -> "Path | None":
     from datetime import datetime
     global last_backup_error
     last_backup_error = None
+    tmp = None
     try:
         # Read the setting now, not the value frozen at import, so a folder
         # changed since launch is the one that gets backed up.
         src = Path(load().get("LAPS_FOLDER") or LAPS_FOLDER)
         if not src.exists() or not any(src.iterdir()):
             return None
-        backups_dir = Path.home() / "TRACE" / "backups"
+        chosen = str(load().get("BACKUP_FOLDER") or "").strip()
+        backups_dir = Path(chosen).expanduser() if chosen else Path.home() / "TRACE" / "backups"
+        if chosen and not backups_dir.is_dir():      # an unplugged drive: say so, don't make a folder that syncs nowhere
+            last_backup_error = f"The backup folder isn't there: {backups_dir}"
+            return None
         backups_dir.mkdir(parents=True, exist_ok=True)
         ts = datetime.now().strftime("%Y%m%d-%H%M%S")
-        dest = backups_dir / f"laps_backup_{ts}.zip"
+        dest = backups_dir / f"laps_{'auto' if auto else 'backup'}_{ts}.zip"
         backups_r = backups_dir.resolve()
         tmp = dest.with_name(dest.name + ".part")
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zf:
@@ -473,6 +568,11 @@ def backup_laps() -> "Path | None":
         return dest
     except Exception as e:
         last_backup_error = str(e) or e.__class__.__name__
+        try:
+            if tmp is not None:
+                tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
         return None
 
 

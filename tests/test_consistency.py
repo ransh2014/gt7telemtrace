@@ -1,7 +1,7 @@
 import pandas as pd
 from test_corners import _lap
 
-from gt7telem import consistency, corners
+from gt7telem.analysis import consistency, corners
 
 
 def test_clean_laps_drop_the_slow_outlier():
@@ -99,7 +99,7 @@ def test_frame_from_samples_rebuilds_the_corner_columns():
 def test_dashboard_names_the_three_corners_that_cost_time():
     from types import SimpleNamespace
 
-    from gt7telem import dashboard
+    from gt7telem.windows import dashboard
     logged = []
     fake = SimpleNamespace(log_msg=logged.append)
     dashboard.App._log_time_loss(fake, _samples(_lap(speed_drop=15)), _samples(_lap()))
@@ -110,7 +110,7 @@ def test_dashboard_names_the_three_corners_that_cost_time():
 def test_dashboard_says_nothing_wrong_about_a_matching_lap_or_bad_data():
     from types import SimpleNamespace
 
-    from gt7telem import dashboard
+    from gt7telem.windows import dashboard
     logged = []
     fake = SimpleNamespace(log_msg=logged.append)
     dashboard.App._log_time_loss(fake, _samples(_lap()), _samples(_lap()))

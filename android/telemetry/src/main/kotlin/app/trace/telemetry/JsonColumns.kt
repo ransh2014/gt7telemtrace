@@ -15,15 +15,16 @@ object JsonColumns {
     class Raw(val meta: LinkedHashMap<String, Any?>, val n: Int, val nums: LinkedHashMap<String, DoubleArray>,
               val strs: LinkedHashMap<String, Array<String?>>, val hadSamples: Boolean)
 
-    fun read(file: File): Raw = file.inputStream().buffered(1 shl 16).use { read(it) }
-    fun read(ins: InputStream): Raw = Parser(InputStreamReader(ins, Charsets.UTF_8)).parseFile()
+    /** [keep] says which sample columns to read; the others are skipped and take no memory. */
+    fun read(file: File, keep: (String) -> Boolean = { true }): Raw = file.inputStream().buffered(1 shl 16).use { read(it, keep) }
+    fun read(ins: InputStream, keep: (String) -> Boolean = { true }): Raw = Parser(InputStreamReader(ins, Charsets.UTF_8), keep).parseFile()
     fun parse(text: String): Raw = Parser(text.reader()).parseFile()
 
     private class Builder {
         var nums = DoubleArray(1024); var strs: Array<String?>? = null
         var len = 0                         // rows written so far (including padding)
         fun ensure(i: Int) { if (i >= nums.size) nums = nums.copyOf(maxOf(nums.size * 2, i + 1)); strs?.let { if (i >= it.size) strs = it.copyOf(nums.size) } }
-        fun padTo(row: Int) { ensure(row); while (len < row) { nums[len] = Double.NaN; len++ } }
+        fun padTo(row: Int) { if (row > 0) ensure(row - 1); while (len < row) { nums[len] = Double.NaN; len++ } }
         fun putNum(row: Int, v: Double) { padTo(row); ensure(row); nums[row] = v; len = row + 1 }
         fun putStr(row: Int, s: String) {
             padTo(row); ensure(row)
@@ -34,7 +35,7 @@ object JsonColumns {
         }
     }
 
-    private class Parser(private val r: Reader) {
+    private class Parser(private val r: Reader, private val keep: (String) -> Boolean = { true }) {
         private val buf = CharArray(1 shl 15); private var pos = 0; private var lim = 0; private var eof = false
         private fun fill(): Boolean { if (eof) return false; lim = r.read(buf, 0, buf.size); pos = 0; if (lim <= 0) { eof = true; lim = 0; return false }; return true }
         private fun peek(): Int { if (pos >= lim && !fill()) return -1; return buf[pos].code }
@@ -60,7 +61,8 @@ object JsonColumns {
                 throw IllegalArgumentException("Not valid JSON")
             }
             val nums = LinkedHashMap<String, DoubleArray>(); val strs = LinkedHashMap<String, Array<String?>>()
-            for ((k, b) in builders) {
+            for (k in builders.keys.toList()) {
+                val b = builders.remove(k)!!               // each one can go as soon as its column is made
                 b.padTo(rows)
                 nums[k] = b.nums.copyOf(rows)
                 b.strs?.let { s -> strs[k] = s.copyOf(rows) }
@@ -78,6 +80,7 @@ object JsonColumns {
                     next(); ws()
                     if (peek() == '}'.code) next() else while (true) {
                         ws(); val k = readString(); expect(':'); ws()
+                        if (!keep(k)) { value(); ws(); val e = next(); if (e == ','.code) continue; if (e == '}'.code) break; throw IllegalArgumentException("Not valid JSON") }
                         val bl = b.getOrPut(k) { Builder() }
                         when (val c = peek()) {
                             '"'.code -> bl.putStr(row, readString())

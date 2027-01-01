@@ -11,11 +11,12 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Text
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDecoration
+import app.trace.telemetry.Habits
+import app.trace.telemetry.LapBook
 import app.trace.telemetry.Versions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -27,22 +28,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 enum class Tool { LIVE, LAPS, RACE }
+/** The launcher's own pages. */
+enum class MyPage { RECORDS, PROGRESS, DRIVER, GARAGE, BACKUP, PADDOCK }
 
 @Composable
-fun Launcher(a: AP, light: Boolean, lapsDir: java.io.File, version: String, ignoreUpdates: Boolean, onIgnoreUpdates: (Boolean) -> Unit, onToggleTheme: () -> Unit, onRecords: () -> Unit, onOpen: (Tool) -> Unit) {
+fun Launcher(a: AP, light: Boolean, lapsDir: java.io.File, version: String, ignoreUpdates: Boolean, onIgnoreUpdates: (Boolean) -> Unit, onToggleTheme: () -> Unit, onPage: (MyPage) -> Unit, onDemo: (Tool) -> String, onOpen: (Tool) -> Unit) {
     val sub = Color(0xFF96949c)
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var signed by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(Account.load(ctx).signedIn) }
     val psn = Account.load(ctx).psn
     var dlg by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     var msg by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
-    val saveZip = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip")) { u: android.net.Uri? ->
-        if (u != null) scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val n = ctx.contentResolver.openOutputStream(u)?.use { Exports.backupLaps(lapsDir, it) } ?: 0
-            msg = "Backed up $n files."
-        }
-    }
     if (dlg) CreateAccountDialog(a, "", { dlg = false; signed = true; msg = "Account created." }) { dlg = false }
     Column(
         Modifier.fillMaxSize().background(a.bg).statusBarsPadding().navigationBarsPadding()
@@ -72,17 +68,34 @@ fun Launcher(a: AP, light: Boolean, lapsDir: java.io.File, version: String, igno
         ToolCard(a, stringResource(R.string.tool_live), stringResource(R.string.card_live_desc), a.cyn) { onOpen(Tool.LIVE) }
         ToolCard(a, stringResource(R.string.tool_lap), stringResource(R.string.card_lap_desc), a.prp) { onOpen(Tool.LAPS) }
         ToolCard(a, stringResource(R.string.tool_race), stringResource(R.string.card_race_desc), a.acc) { onOpen(Tool.RACE) }
+        // days in a row and what you drove on this day
+        val habit by androidx.compose.runtime.produceState("") {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                try {
+                    LapBook(lapsDir).purge()
+                    val h = Habits.summary(lapsDir, java.io.File(lapsDir.parentFile ?: lapsDir, "driver.json"))
+                    listOf(app.trace.telemetry.Weekly.mondayLine(app.trace.telemetry.LapIndex.scanAll(lapsDir)), if (h.streak < 2) "" else "${h.streak} days in a row." + (if (h.drivenToday) "" else " Drive today to keep it going."), h.onThisDay).filter { it.isNotEmpty() }.joinToString("\n")
+                } catch (_: Exception) { "" }
+            }
+        }
+        if (habit.isNotEmpty()) Text(habit, Modifier.fillMaxWidth().padding(top = 6.dp), color = a.cyn, fontFamily = Body, fontSize = 13.sp, lineHeight = 19.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
-        // desktop footer, left to right: Log Out / Create Free Account, Backup Laps, Records, theme toggle
+        // the desktop's two footer rows: what's yours, then the account and the theme
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            FootLink(a, stringResource(R.string.records), sub) { onPage(MyPage.RECORDS) }
+            FootLink(a, "Progress", sub) { onPage(MyPage.PROGRESS) }
+            FootLink(a, "Driver", sub) { onPage(MyPage.DRIVER) }
+            FootLink(a, "Garage", sub) { onPage(MyPage.GARAGE) }
+            FootLink(a, stringResource(R.string.backup_laps), sub) { onPage(MyPage.BACKUP) }
+        }
+        var demo by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+        if (demo) PickFrom(a, "Try the demo: two real laps, no console needed", listOf("Live Dashboard" to Tool.LIVE, "Lap Analyst" to Tool.LAPS), { demo = false; msg = onDemo(it) }) { demo = false }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            FootLink(a, "Paddock", sub) { onPage(MyPage.PADDOCK) }
+            FootLink(a, "Try the demo", sub) { demo = true }
             FootLink(a, if (signed) stringResource(R.string.log_out) else stringResource(R.string.create_account), if (signed) sub else a.cyn) {
                 if (signed) { Account.clear(ctx); signed = false; msg = "Logged out." } else dlg = true
             }
-            FootLink(a, stringResource(R.string.backup_laps), sub) {
-                if (!Exports.hasLaps(lapsDir)) msg = "No laps found to back up yet."
-                else saveZip.launch("trace_laps_backup_${java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.ROOT).format(java.util.Date())}.zip")
-            }
-            FootLink(a, stringResource(R.string.records), sub, onRecords)
             FootLink(a, if (light) stringResource(R.string.theme_dark) else stringResource(R.string.theme_light), sub, onToggleTheme)
         }
         Text(stringResource(R.string.footer_note), Modifier.fillMaxWidth().padding(top = 6.dp), color = a.dim2, fontFamily = Body, fontSize = 10.sp)

@@ -2,7 +2,7 @@
 import json
 import os
 
-from gt7telem import records
+from gt7telem.laps import records
 
 
 def _write_lap(folder, track, name, car, t, recorded="20261002_141500", incomplete=False, **extra):

@@ -435,6 +435,24 @@ open class Ctx(val a: AP, val df: Frame, val dfb: Frame?, val race: Boolean) {
         return fig(out, 2)
     }
 
+    /** Where the car locked a wheel, spun the rears, touched the ground or hit a kerb (Lap A). */
+    private fun eventsStrip(d: Frame): List<Panel> {
+        if (race) return emptyList()
+        val all = ChassisEvents.detect(d)
+        val cols = mapOf("lockup" to ACC, "wheelspin" to ORG, "bottoming" to PRP, "kerb" to YLW)
+        val kinds = ChassisEvents.LABELS.keys.toList()
+        val layers = ArrayList<Layer>()
+        for ((lvl, k) in kinds.withIndex()) {
+            val ev = all.filter { it.kind == k }
+            if (ev.isNotEmpty()) layers.add(ScatterL(DoubleArray(ev.size) { (ev[it].startM + ev[it].endM) / 2 }, DoubleArray(ev.size) { lvl.toDouble() }, cols.getValue(k),
+                s = 40f, label = "${ChassisEvents.LABELS[k]} (${ev.size})"))
+        }
+        return listOf(XY(title = if (all.isEmpty()) "Chassis events (Lap A): none detected" else "Chassis events (Lap A): lock-ups, wheelspin, bottoming, kerbs", xlabel = XL,
+            layers = layers, grid = true, gridAxis = 'x', xlim = doubleArrayOf(Np.min(d[X]), Np.max(d[X])), ylim = doubleArrayOf(-0.7, kinds.size - 0.3),
+            yticks = kinds.mapIndexed { i, k -> Tick(i.toDouble(), ChassisEvents.LABELS.getValue(k)) }, legend = all.isNotEmpty(), legendCols = 2, legendSize = 6f, legendBelow = true,
+            titleColor = CYN, aspect = 0.5f))
+    }
+
     fun timeline(): Fig {
         val d = df; val b = dfb
         fun band(dd: Frame, label: String, col: Color): XY {
@@ -466,9 +484,9 @@ open class Ctx(val a: AP, val df: Frame, val dfb: Frame?, val race: Boolean) {
             val speed = ax("Speed Trace", "km/h", layers = line(d, "speed_kmh", CYN, lw = wd(1.5f, 1.2f), fill = true), aspect = 0.42f)
             val gear = ax("Gear", "Gear", layers = listOf(LineL(d[X], d["gear"], YLW, wd(1.5f, 1.2f), step = Step.POST),
                 FillL(d[X], d["gear"], DoubleArray(d.n), YLW, 0.15f, Step.POST)), aspect = 0.42f)
-            return fig(listOf(band(d, "A", CYN), speed, gear), 1)
+            return fig(listOf(band(d, "A", CYN), speed, gear) + eventsStrip(d), 1)
         }
-        return fig(listOf(band(d, "A", CYN), band(b, "B", ACC)), 1)
+        return fig(listOf(band(d, "A", CYN), band(b, "B", ACC)) + eventsStrip(d), 1)
     }
 }
 

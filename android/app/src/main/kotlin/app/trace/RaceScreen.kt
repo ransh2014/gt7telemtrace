@@ -57,30 +57,34 @@ class RaceController(val lapsDir: File) {
     suspend fun setA(f: File) { busy = true; open(f)?.let { a = it; epoch++ }; busy = false }
     suspend fun setB(f: File) { busy = true; open(f)?.let { b = it; epoch++ }; busy = false }
     fun clearB() { b = null; epoch++ }
-    suspend fun importA(cr: android.content.ContentResolver, u: Uri) { busy = true; open(null) { cr.openInputStream(u)!!.use { JsonColumns.read(it) } }?.let { a = it; epoch++ }; busy = false }
-    suspend fun importB(cr: android.content.ContentResolver, u: Uri) { busy = true; open(null) { cr.openInputStream(u)!!.use { JsonColumns.read(it) } }?.let { b = it; epoch++ }; busy = false }
+    suspend fun importA(cr: android.content.ContentResolver, u: Uri) { busy = true; open(null) { cr.openInputStream(u)!!.use { RaceLoader.read(it) } }?.let { a = it; epoch++ }; busy = false }
+    suspend fun importB(cr: android.content.ContentResolver, u: Uri) { busy = true; open(null) { cr.openInputStream(u)!!.use { RaceLoader.read(it) } }?.let { b = it; epoch++ }; busy = false }
 
     fun baseline(s: RaceSlot): RaceLoader.Baseline =
         if (pbBaseline) RaceLoader.pbFileBaseline(s.meta, lapsDir) else RaceLoader.bestLapBaseline(s.df)
 }
 
-private enum class RTab(@androidx.annotation.StringRes val title: Int) { SETUP(R.string.race_a), REPLAY(R.string.tab_replay), CHARTS(R.string.tab_charts) }
+private enum class RTab(@androidx.annotation.StringRes val title: Int) { SETUP(R.string.race_a), REVIEW(0), REPLAY(R.string.tab_replay), CHARTS(R.string.tab_charts) }
 private val RACE_SPEEDS = listOf(0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0)
 
 @Composable
-fun RaceScreen(ctl: RaceController, a: AP, onBack: () -> Unit) {
+fun RaceScreen(ctl: RaceController, a: AP, onSpeak: (String) -> Unit, onBack: () -> Unit) {
     var tab by remember { mutableStateOf(RTab.SETUP) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { ctl.refresh() }
     Column(Modifier.fillMaxSize().background(a.bg).statusBarsPadding()) {
         ToolHeader(stringResource(R.string.title_race), a.pnl2, a.acc, a.cyn, a.pnl, a.fg, onBack) { if (ctl.busy) Lbl(a, "loading…", a.dim, 11) }
         Row(Modifier.fillMaxWidth().padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (t in RTab.values()) TBtn(a, stringResource(t.title), Modifier.weight(1f), on = tab == t) { tab = t }
+            for (t in RTab.values()) TBtn(a, if (t == RTab.REVIEW) "Review" else stringResource(t.title), Modifier.weight(1f), on = tab == t) { tab = t }
         }
         ctl.error?.let { e -> Row(Modifier.fillMaxWidth().background(a.pnl).clickable { ctl.error = null }.padding(8.dp)) { Lbl(a, e, a.org, 11) } }
         Box(Modifier.weight(1f)) {
             when (tab) {
-                RTab.SETUP -> RaceSetup(ctl, a, scope) { if (ctl.a != null) tab = RTab.CHARTS }
+                RTab.SETUP -> RaceSetup(ctl, a, scope) { if (ctl.a != null) tab = RTab.REVIEW }
+                RTab.REVIEW -> ctl.a.let { s ->
+                    if (s == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Lbl(a, "Load Race A to see its review.", a.dim, 13) }
+                    else RaceReviewPane(a, s.race, { tab = RTab.CHARTS }, onSpeak)
+                }
                 RTab.CHARTS -> RaceChartsTab(ctl, a)
                 RTab.REPLAY -> {
                     val s = ctl.a
@@ -134,20 +138,20 @@ private fun RaceSetup(ctl: RaceController, a: AP, scope: kotlinx.coroutines.Coro
         if (s != null) {
             Card(a, stringResource(R.string.lap_splits_race_a), accent = a.org) {
                 val splits = remember(s) { RaceLoader.lapSplitStats(s.df) }
-                val best = splits.filter { it.complete && it.timeS > 1 }.minByOrNull { it.timeS }
+                val best = splits.filter { it.complete && it.full && it.timeS > 1 }.minByOrNull { it.timeS }
                 Row(Modifier.fillMaxWidth()) { for (h in listOf("Lap", "Time", "Avg", "Top", "Brk%", "Thr%")) Lbl(a, h, a.dim, 10, modifier = Modifier.weight(1f)) }
                 for (sp in splits) {
                     val c = if (sp === best) a.grn else if (!sp.complete) a.dim else a.fg
                     Row(Modifier.fillMaxWidth()) {
                         Lbl(a, "${sp.lap}", c, 11, modifier = Modifier.weight(1f)); Lbl(a, LapMath.fmtTime(sp.timeS), c, 11, modifier = Modifier.weight(1f))
-                        Lbl(a, fixed(sp.avgSpeed, 0), c, 11, modifier = Modifier.weight(1f)); Lbl(a, fixed(sp.topSpeed, 0), c, 11, modifier = Modifier.weight(1f))
+                        Lbl(a, fixed(Units.speed(sp.avgSpeed), 0), c, 11, modifier = Modifier.weight(1f)); Lbl(a, fixed(Units.speed(sp.topSpeed), 0), c, 11, modifier = Modifier.weight(1f))
                         Lbl(a, fixed(sp.brakePct, 0), c, 11, modifier = Modifier.weight(1f)); Lbl(a, fixed(sp.throttlePct, 0), c, 11, modifier = Modifier.weight(1f))
                     }
                 }
             }
             Card(a, stringResource(R.string.stats_race_a), accent = a.grn) {
                 val stats = remember(s) { RaceLoader.buildStats(s.meta, s.df) }
-                for ((k, v) in stats) Row(Modifier.fillMaxWidth()) { Lbl(a, k, a.dim, 12, modifier = Modifier.weight(1f)); Lbl(a, v, a.fg, 12, true) }
+                for ((k, v) in stats.map { (k, v) -> Units.stat(k, v) }) Row(Modifier.fillMaxWidth()) { Lbl(a, k, a.dim, 12, modifier = Modifier.weight(1f)); Lbl(a, v, a.fg, 12, true) }
             }
             Card(a, stringResource(R.string.race_notes), accent = a.yel) {
                 Field(a, ctl.notes, "notes (this session only)", Modifier.fillMaxWidth()) { ctl.notes = it }
@@ -164,6 +168,12 @@ private fun RaceSetup(ctl: RaceController, a: AP, scope: kotlinx.coroutines.Coro
                         val f = withContext(Dispatchers.Default) { RaceCharts.build(ctl.group, RaceCharts.Input(a, s.df, if (ctl.compare) ctl.b?.df else null, if (ctl.group == "Corners") bl else null)) }
                         html = withContext(Dispatchers.Default) { Exports.chartHtml(ctx, a, f, "TRACE Race Analyst — " + ctl.group) }
                         saveHtml.launch("trace_race_${LapMath.safeName(ctl.group)}_${LapMath.safeName(s.meta.text("track"))}.html")
+                    }
+                }
+                TBtn(a, "Export Race Poster (PNG)", Modifier.fillMaxWidth(), color = a.prp) {
+                    scope.launch {
+                        png = withContext(Dispatchers.Default) { PaddockArt(ctx).poster(ShareCard.raceSpec(s.meta, s.df)) }
+                        saveCard.launch("trace_race_poster_${LapMath.safeName(s.meta.text("car"))}_${LapMath.safeName(s.meta.text("track"))}.png")
                     }
                 }
                 TBtn(a, stringResource(R.string.export_race_card), Modifier.fillMaxWidth(), color = a.prp) {

@@ -1,0 +1,13 @@
+# docker compose up -d     (Linux: host networking; the login code is in `docker compose logs`)
+services:
+  trace:
+    build: .
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      GT7_PS_IP: "192.168.1.20"        # your PlayStation's IP
+      # GT7_FORWARD: "127.0.0.1:33741" # also copy every packet to another tool (SimHub etc.)
+    volumes:
+      - trace-laps:/data
+volumes:
+  trace-laps:

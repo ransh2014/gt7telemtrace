@@ -4,7 +4,7 @@ import math
 import numpy as np
 import pytest
 
-from gt7telem import lap_analyst as la
+from gt7telem.windows import lap_analyst as la
 
 
 def _lap(pos, t, lap_time_s=None, speed=None, extra=None, full=True):
@@ -145,7 +145,7 @@ def test_export_csv_round_trip_and_failure_keeps_the_old_file(tmp_path, monkeypa
     def boom(*a, **k):
         raise PermissionError("open in Excel")
 
-    monkeypatch.setattr("gt7telem.lap_charts.os.replace", boom)
+    monkeypatch.setattr("gt7telem.analysis.lap_charts.os.replace", boom)
     with pytest.raises(PermissionError):
         la.export_csv(df, out)
     assert out.read_text() == before and not list(tmp_path.glob("*.tmp"))

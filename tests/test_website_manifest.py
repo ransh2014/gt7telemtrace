@@ -45,7 +45,7 @@ def test_every_zip_file_is_listed(tmp_path):
     listed = set(re.findall(r"<tr><td>([^<]+)</td>", section))
     missing = []
     for name in _zip_names(tmp_path):
-        # the page lists package modules by bare name (dashboard.py) and a few with their folder (gt7telem/fonts/...)
+        # the page lists package modules by bare name (dashboard.py) and a few with their folder (gt7telem/look/fonts/...)
         bare = name.removeprefix("gt7telem/")
         if name not in listed and bare not in listed and Path(name).name not in listed:
             missing.append(name)

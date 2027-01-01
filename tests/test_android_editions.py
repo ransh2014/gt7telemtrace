@@ -156,7 +156,7 @@ def test_fetch_downloads_verifies_and_caches(fetch_mod, srv, tmp_path):
 
 
 def test_fetch_fails_the_build_on_a_wrong_checksum(fetch_mod, srv, tmp_path):
-    from gt7telem import llm
+    from gt7telem.ai import llm
     _H.payload = b"not the model"
     url = f"http://127.0.0.1:{srv.server_address[1]}/m.gguf"
     with pytest.raises(llm.DownloadError, match="checksum"):
@@ -167,7 +167,7 @@ def test_fetch_fails_the_build_on_a_wrong_checksum(fetch_mod, srv, tmp_path):
 def test_fetch_defaults_are_the_pinned_model(fetch_mod):
     import inspect
 
-    from gt7telem import llm
+    from gt7telem.ai import llm
     src = inspect.getsource(fetch_mod.fetch)
     assert "llm.MODEL_URL" in src and "llm.MODEL_SHA256" in src and re.fullmatch(r"[0-9a-f]{64}", llm.MODEL_SHA256)
     assert fetch_mod.main([]) == 2

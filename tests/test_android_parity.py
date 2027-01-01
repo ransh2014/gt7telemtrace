@@ -1,6 +1,6 @@
 """The Android app must say exactly what the desktop app says.
 
-``src/gt7telem/labels.py`` is the one place the shared UI wording lives. These tests fail -- and so does CI --
+``src/gt7telem/look/labels.py`` is the one place the shared UI wording lives. These tests fail -- and so does CI --
 when a desktop label is added or changed and Android's ``strings.xml`` (generated from it) or Kotlin code does not
 follow, when the chart tabs differ, when old wording creeps back in, or when Android asks for more than INTERNET
 permission-wise than it should. To fix a failure:  edit labels.py, run ``python tools/gen_android_strings.py``,
@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from gt7telem import labels
+from gt7telem.look import labels
 
 ROOT = Path(__file__).resolve().parents[1]
 ANDROID = ROOT / "android" / "app" / "src" / "main"
@@ -94,14 +94,16 @@ def _kotlin_list(path, marker):
 
 
 def test_lap_chart_tabs_match_desktop_and_android():
-    from gt7telem import lap_analyst
+    from gt7telem.windows import lap_analyst
     desktop = [g[0] for g in lap_analyst.GROUPS]
-    assert desktop == labels.LAP_CHART_TABS
-    assert _kotlin_list(ANDROID / "kotlin" / "app" / "trace" / "charts" / "LapCharts.kt", "val GROUPS") == desktop
+    shared = [g for g in desktop if g not in labels.DESKTOP_ONLY_LAP_TABS]
+    assert shared == labels.LAP_CHART_TABS
+    assert set(labels.DESKTOP_ONLY_LAP_TABS) <= set(desktop)
+    assert _kotlin_list(ANDROID / "kotlin" / "app" / "trace" / "charts" / "LapCharts.kt", "val GROUPS") == shared
 
 
 def test_race_chart_tabs_match_desktop_and_android():
-    from gt7telem import race_analyst
+    from gt7telem.windows import race_analyst
     desktop = [g[0] for g in race_analyst.GROUPS]
     assert desktop == labels.RACE_CHART_TABS
     assert _kotlin_list(ANDROID / "kotlin" / "app" / "trace" / "charts" / "RaceCharts.kt", "val GROUPS") == desktop
@@ -126,8 +128,9 @@ def test_only_declared_permissions_and_internet_present():
     perms = set(re.findall(r'uses-permission android:name="android.permission.([A-Z_]+)"', manifest))
     assert "INTERNET" in perms
     # the permissions the app already had; a new one needs a deliberate decision, not a silent addition
+    # RECORD_AUDIO: 1.7.0 race engineer push-to-talk questions (asked on the phone, only while TALK is used)
     assert perms <= {"INTERNET", "ACCESS_NETWORK_STATE", "ACCESS_WIFI_STATE", "CHANGE_WIFI_MULTICAST_STATE",
-                     "POST_NOTIFICATIONS", "WAKE_LOCK"}, perms
+                     "POST_NOTIFICATIONS", "WAKE_LOCK", "RECORD_AUDIO"}, perms
 
 
 def test_webui_asset_matches_the_desktop_page():
@@ -164,13 +167,13 @@ def test_overlay_and_replay_assets_match_the_desktop_and_are_served():
     # the overlay is behind the same passcode check as the feed: it sits after the authed() gate
     assert srv.index('"/overlay"') > srv.index('if (path == "/session")')
     ctl = (ANDROID / "kotlin" / "app" / "trace" / "LiveController.kt").read_text(encoding="utf-8")
-    assert "overlay.html" in ctl and "LiveCoach" in ctl and "Engineer.pitCall" in ctl and "if (voiceOn) alerts.speak(it)" in ctl
+    assert "overlay.html" in ctl and "LiveCoach" in ctl and "Engineer.pitCall" in ctl and "if (voiceOn) alerts.speak(Personas.lead(it))" in ctl
 
 
 def test_android_setup_advisor_fix_strings_match_the_desktop():
     """The setup suggestions contain unicode minus signs; the Kotlin port must carry every one verbatim."""
     import re as _re
-    py = (ROOT / "src" / "gt7telem" / "setup_advisor.py").read_text(encoding="utf-8")
+    py = (ROOT / "src" / "gt7telem" / "analysis" / "setup_advisor.py").read_text(encoding="utf-8")
     kt = (ROOT / "android" / "telemetry" / "src" / "main" / "kotlin" / "app" / "trace" / "telemetry" / "SetupAdvisor.kt").read_text(encoding="utf-8")
     fixes = {s for s in _re.findall('"([A-Z][^"\\n]*)"', py)
              if _re.search("[+−]\\d", s) and not s.startswith(("The", "Understeer", "Oversteer"))}
@@ -181,7 +184,7 @@ def test_android_setup_advisor_fix_strings_match_the_desktop():
 def test_webui_passcode_rules_match_the_desktop():
     """WebAuth.kt must use the same cookie names, limits and timings as webui_auth.py, and the Android server must
     actually use it (login page, QR link, LOG OUT ALL DEVICES, security headers)."""
-    from gt7telem import webui_auth as A
+    from gt7telem.web import webui_auth as A
     kt = (ROOT / "android" / "telemetry" / "src" / "main" / "kotlin" / "app" / "trace" / "telemetry" / "WebAuth.kt").read_text(encoding="utf-8")
     for name, want in (("SESSION_COOKIE", f'"{A.SESSION_COOKIE}"'), ("DEVICE_COOKIE", f'"{A.DEVICE_COOKIE}"'),
                        ("DEVICE_DAYS", str(A.DEVICE_DAYS)), ("QR_TTL_S", f"{float(A.QR_TTL_S)}"),

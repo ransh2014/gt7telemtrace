@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import app.trace.AP
 import app.trace.telemetry.Np
+import app.trace.telemetry.Units
 import kotlin.math.*
 
 /** Everything the renderer needs to look like the PC apps' matplotlib output. */
@@ -106,6 +107,13 @@ object PlotRender {
         var guard = 0
         while (v <= hi + step * 1e-9 && guard++ < 100) { out.add(if (abs(v) < step * 1e-9) 0.0 else v); v += step }
         return out.toDoubleArray()
+    }
+
+    /** Round numbers in the units you picked, on an axis whose data stays as recorded: (place, text). */
+    private fun unitTicks(lo: Double, hi: Double, n: Int, u: Units.Scale): List<Pair<Double, String>> {
+        val tk = niceTicks(lo * u.k + u.add, hi * u.k + u.add, n)
+        val lb = fmtTicks(tk)
+        return tk.indices.map { (if (u.same) tk[it] else (tk[it] - u.add) / u.k) to lb[it] }
     }
 
     private fun decimalsFor(step: Double): Int {
@@ -244,15 +252,14 @@ object PlotRender {
     }
 
     // ── colour bar ───────────────────────────────────────────────────────────
-    private fun cbarWidth(pr: Paints, cb: Cb): Float {
+    private fun cbarWidth(pr: Paints, cb: Cb, title: String?): Float {
         val t = pr.t
-        val ticks = niceTicks(cb.vmin, cb.vmax, 5)
-        val lab = fmtTicks(ticks)
+        val lab = unitTicks(cb.vmin, cb.vmax, 5, Units.scale(title)).map { it.second }
         val lw = lab.maxOfOrNull { textW(pr, it, t.f(6f)) } ?: 0f
         return 6 * t.dens + 9 * t.dens + 4 * t.dens + lw
     }
 
-    private fun drawCbar(cv: Canvas, pr: Paints, cmap: String, vmin: Double, vmax: Double, x: Float, top: Float, bot: Float) {
+    private fun drawCbar(cv: Canvas, pr: Paints, cmap: String, vmin: Double, vmax: Double, x: Float, top: Float, bot: Float, title: String?) {
         val t = pr.t
         val sw = 9 * t.dens
         val lut = Cmaps.lut(cmap)
@@ -264,14 +271,13 @@ object PlotRender {
         }
         val lo = vmin; var hi = vmax
         if (!(hi > lo)) hi = lo + 1.0
-        val ticks = niceTicks(lo, hi, 5)
-        val labs = fmtTicks(ticks)
+        val ticks = unitTicks(lo, hi, 5, Units.scale(title))
         pr.stroke.color = t.dim; pr.stroke.strokeWidth = max(1f, t.g(0.6f)); pr.stroke.pathEffect = null
-        for ((i, tk) in ticks.withIndex()) {
+        for ((tk, lab) in ticks) {
             if (tk < lo || tk > hi) continue
             val yy = bot - ((tk - lo) / (hi - lo)).toFloat() * (bot - top)
             cv.drawLine(x + sw, yy, x + sw + 3 * t.dens, yy, pr.stroke)
-            text(cv, pr, labs[i], x + sw + 4 * t.dens, yy, t.f(6f), t.dim, 0f, 0.5f)
+            text(cv, pr, lab, x + sw + 4 * t.dens, yy, t.f(6f), t.dim, 0f, 0.5f)
         }
     }
 
@@ -281,7 +287,7 @@ object PlotRender {
         val hist = HashMap<HistL, HistCalc>()
         for (ly in p.layers + p.twin) if (ly is HistL) hist[ly] = histOf(ly)
 
-        val titleFit = if (p.title != null) fitTitle(pr, p.title, w - 12 * d, t.f(p.titleSize)) else null
+        val titleFit = if (p.title != null) fitTitle(pr, Units.label(p.title), w - 12 * d, t.f(p.titleSize)) else null
         val titleH = if (titleFit != null) titleFit.first.split('\n').size * titleFit.second * 1.2f + 8 * d else 5 * d
 
         if (p.off) {
@@ -307,10 +313,10 @@ object PlotRender {
         val nx = max(3, min(9, (estW / (tickSz * 5.5f)).toInt()))
         val ny = max(3, min(8, (estH / (tickSz * 3.2f)).toInt()))
         val xT: List<Pair<Double, String>> = p.xticks?.map { it.at to it.text }
-            ?: niceTicks(xr[0], xr[1], nx).let { tk -> val lb = fmtTicks(tk); tk.indices.map { tk[it] to lb[it] } }
+            ?: unitTicks(xr[0], xr[1], nx, Units.scale(p.xlabel))
         val yT: List<Pair<Double, String>> = p.yticks?.map { it.at to it.text }
-            ?: niceTicks(yr[0], yr[1], ny).let { tk -> val lb = fmtTicks(tk); tk.indices.map { tk[it] to lb[it] } }
-        val yT2: List<Pair<Double, String>> = if (yr2 != null) niceTicks(yr2[0], yr2[1], ny).let { tk -> val lb = fmtTicks(tk); tk.indices.map { tk[it] to lb[it] } } else emptyList()
+            ?: unitTicks(yr[0], yr[1], ny, Units.scale(p.ylabel ?: p.title?.takeIf { "°C" in it }))
+        val yT2: List<Pair<Double, String>> = if (yr2 != null) unitTicks(yr2[0], yr2[1], ny, Units.scale(p.twinLabel)) else emptyList()
 
         // legend entries
         val entries = ArrayList<LegendE>()
@@ -330,7 +336,7 @@ object PlotRender {
         val tickH = if (p.noXTicks || p.noFrame) 0f else (xT.maxOfOrNull { it.second.split('\n').size } ?: 1) * tickSz * 1.2f + 5 * d
         var bottom = tickH + (if (p.xlabel != null) labSz * 1.3f + 3 * d else 0f) + 4 * d
         val rightTwin = if (hasTwin) (yT2.maxOfOrNull { textW(pr, it.second, tickSz) } ?: 0f) + 5 * d + (if (p.twinLabel != null) labSz * 1.3f else 0f) else 0f
-        val cbW = if (p.cb != null) cbarWidth(pr, p.cb) + 4 * d else 0f
+        val cbW = if (p.cb != null) cbarWidth(pr, p.cb, p.title) + 4 * d else 0f
         val right = 8 * d + rightTwin + cbW
         // legend below the axes
         var legendBelowH = 0f
@@ -424,11 +430,11 @@ object PlotRender {
                 text(cv, pr, s, R + 4 * d, sy2(v), tickSz, t.dim, 0f, 0.5f)
             }
         }
-        if (p.xlabel != null) text(cv, pr, p.xlabel, L + pw / 2, B + tickH + 2 * d, labSz, t.dim, 0.5f, 1f)
-        if (p.ylabel != null) text(cv, pr, p.ylabel, 2 * d + labSz * 0.6f, T + ph / 2, labSz, (p.ylabelColor?.toArgb() ?: t.dim), 0.5f, 0.5f, rotate = -90f)
-        if (hasTwin && p.twinLabel != null) text(cv, pr, p.twinLabel, w - 4 * d - labSz * 0.5f - cbW, T + ph / 2, labSz, (p.twinColor ?: t.a.dim).toArgb(), 0.5f, 0.5f, rotate = 90f)
+        if (p.xlabel != null) text(cv, pr, Units.label(p.xlabel), L + pw / 2, B + tickH + 2 * d, labSz, t.dim, 0.5f, 1f)
+        if (p.ylabel != null) text(cv, pr, Units.label(p.ylabel), 2 * d + labSz * 0.6f, T + ph / 2, labSz, (p.ylabelColor?.toArgb() ?: t.dim), 0.5f, 0.5f, rotate = -90f)
+        if (hasTwin && p.twinLabel != null) text(cv, pr, Units.label(p.twinLabel), w - 4 * d - labSz * 0.5f - cbW, T + ph / 2, labSz, (p.twinColor ?: t.a.dim).toArgb(), 0.5f, 0.5f, rotate = 90f)
 
-        if (p.cb != null) drawCbar(cv, pr, p.cb.cmap, p.cb.vmin, p.cb.vmax, R + 6 * d, T, B)
+        if (p.cb != null) drawCbar(cv, pr, p.cb.cmap, p.cb.vmin, p.cb.vmax, R + 6 * d, T, B, p.title)
 
         // legend
         if (entries.isNotEmpty()) {
@@ -475,7 +481,7 @@ object PlotRender {
             pr.fill.color = ly.bbox.argb(0.85f)
             cv.drawRoundRect(RectF(bx, by, bx + tw + 4 * t.dens, by + th + 2 * t.dens), 3 * t.dens, 3 * t.dens, pr.fill)
         }
-        text(cv, pr, ly.text, x, y, size, ly.color.toArgb(), ly.ha, ly.va, ly.bold)
+        text(cv, pr, Units.text(ly.text), x, y, size, ly.color.toArgb(), ly.ha, ly.va, ly.bold)
     }
 
     private fun stepXY(x: DoubleArray, y: DoubleArray, idx: IntArray, step: Step): Pair<DoubleArray, DoubleArray> {
@@ -640,12 +646,12 @@ object PlotRender {
     // ── track map ────────────────────────────────────────────────────────────
     private fun drawMap(cv: Canvas, pr: Paints, p: MapP, w: Float, h: Float) {
         val t = pr.t; val d = t.dens
-        val titleFit = if (p.title != null) fitTitle(pr, p.title, w - 12 * d, t.f(p.titleSize)) else null
+        val titleFit = if (p.title != null) fitTitle(pr, Units.label(p.title), w - 12 * d, t.f(p.titleSize)) else null
         val titleH = if (titleFit != null) titleFit.first.split('\n').size * titleFit.second * 1.2f + 8 * d else 5 * d
         if (titleFit != null) text(cv, pr, titleFit.first, w / 2, titleH - 6 * d, titleFit.second, (p.titleColor ?: t.a.fg).toArgb(), 0.5f, 1f)
         val hasCb = p.v != null && p.cmap != null
         val cb = if (hasCb) Cb(p.cmap!!, p.v!!.filter { it.isFinite() }.minOrNull() ?: 0.0, p.v.filter { it.isFinite() }.maxOrNull() ?: 1.0) else null
-        val cbW = if (cb != null) cbarWidth(pr, cb) + 10 * d else 0f
+        val cbW = if (cb != null) cbarWidth(pr, cb, p.title) + 10 * d else 0f
         val L = 4 * d; val T = titleH; val R = w - 4 * d - cbW; val B = h - 4 * d
         val xs = ArrayList<Double>(); val zs = ArrayList<Double>()
         for (i in p.x.indices) { if (p.x[i].isFinite() && p.z[i].isFinite()) { xs.add(p.x[i]); zs.add(p.z[i]) } }
@@ -685,7 +691,7 @@ object PlotRender {
                 pr.stroke.color = withAlpha(if (p.cmap == "tab10") Cmaps.tab10(tt) else Cmaps.at(p.cmap, tt), p.alpha)
                 cv.drawLines(tmp[k].toFloatArray(), pr.stroke)
             }
-            drawCbar(cv, pr, p.cmap, cb.vmin, cb.vmax, R + 10 * d, T + ph * 0.1f, B - ph * 0.1f)
+            drawCbar(cv, pr, p.cmap, cb.vmin, cb.vmax, R + 10 * d, T + ph * 0.1f, B - ph * 0.1f, p.title)
         }
         for (ln in p.lines) {
             val path = Path(); var pen = false
@@ -710,7 +716,7 @@ object PlotRender {
     // ── radar ────────────────────────────────────────────────────────────────
     private fun drawRadar(cv: Canvas, pr: Paints, p: Radar, w: Float, h: Float) {
         val t = pr.t; val d = t.dens
-        val titleFit = if (p.title != null) fitTitle(pr, p.title, w - 12 * d, t.f(p.titleSize)) else null
+        val titleFit = if (p.title != null) fitTitle(pr, Units.label(p.title), w - 12 * d, t.f(p.titleSize)) else null
         val titleH = (if (titleFit != null) titleFit.first.split('\n').size * titleFit.second * 1.2f + 8 * d else 5 * d) + 14 * d
         if (titleFit != null) text(cv, pr, titleFit.first, w / 2, titleH - 20 * d, titleFit.second, (p.titleColor ?: t.a.fg).toArgb(), 0.5f, 1f)
         val cx = w / 2; val cy = titleH + (h - titleH) / 2
@@ -747,15 +753,15 @@ object PlotRender {
     // ── text panel ───────────────────────────────────────────────────────────
     private fun drawTextP(cv: Canvas, pr: Paints, p: TextP, w: Float, h: Float) {
         val t = pr.t; val d = t.dens
-        val titleFit = if (p.title != null) fitTitle(pr, p.title, w - 12 * d, t.f(p.titleSize)) else null
+        val titleFit = if (p.title != null) fitTitle(pr, Units.label(p.title), w - 12 * d, t.f(p.titleSize)) else null
         val titleH = if (titleFit != null) titleFit.first.split('\n').size * titleFit.second * 1.2f + 8 * d else 0f
         if (titleFit != null) text(cv, pr, titleFit.first, w / 2, titleH - 6 * d, titleFit.second, (p.titleColor ?: t.a.fg).toArgb(), 0.5f, 1f)
         if (p.bg) { pr.fill.color = t.face; cv.drawRect(0f, titleH, w, h, pr.fill) }
         val size = textSizeFor(p, w, pr)
         if (p.center) {
-            text(cv, pr, p.lines.joinToString("\n"), w / 2, titleH + (h - titleH) / 2, size, p.color.toArgb(), 0.5f, 0.5f)
+            text(cv, pr, Units.text(p.lines.joinToString("\n")), w / 2, titleH + (h - titleH) / 2, size, p.color.toArgb(), 0.5f, 0.5f)
         } else {
-            text(cv, pr, p.lines.joinToString("\n"), 8 * d, titleH + 8 * d, size, p.color.toArgb(), 0f, 1f)
+            text(cv, pr, Units.text(p.lines.joinToString("\n")), 8 * d, titleH + 8 * d, size, p.color.toArgb(), 0f, 1f)
         }
     }
 
@@ -764,14 +770,14 @@ object PlotRender {
         val t = pr.t; val d = t.dens
         val rows = p.values.size; val cols = p.values.firstOrNull()?.size ?: 0
         if (rows == 0 || cols == 0) return
-        val titleFit = if (p.title != null) fitTitle(pr, p.title, w - 12 * d, t.f(p.titleSize)) else null
+        val titleFit = if (p.title != null) fitTitle(pr, Units.label(p.title), w - 12 * d, t.f(p.titleSize)) else null
         val titleH = if (titleFit != null) titleFit.first.split('\n').size * titleFit.second * 1.2f + 8 * d else 5 * d
         if (titleFit != null) text(cv, pr, titleFit.first, w / 2, titleH - 6 * d, titleFit.second, (p.titleColor ?: t.a.fg).toArgb(), 0.5f, 1f)
         val tickSz = t.f(7f)
         val yLabW = (p.yLabels?.maxOfOrNull { textW(pr, it, tickSz) } ?: 0f) + (if (p.yLabels != null) 6 * d else 0f)
         val xLabH = if (p.xLabels != null) tickSz * 1.2f + 6 * d else 0f
         val cb = if (p.cb) Cb(p.cmap, p.vmin, p.vmax) else null
-        val cbW = if (cb != null) cbarWidth(pr, cb) + 8 * d else 0f
+        val cbW = if (cb != null) cbarWidth(pr, cb, p.title) + 8 * d else 0f
         val L = yLabW + 4 * d; val T = titleH; val R = w - 6 * d - cbW; val B = h - xLabH - 4 * d
         val cw = (R - L) / cols; val ch = (B - T) / rows
         val lut = Cmaps.lut(p.cmap)
@@ -793,6 +799,6 @@ object PlotRender {
             val every = max(1, ceil(yl.size * (tickSz * 1.4f) / (B - T)).toInt())
             for (i in yl.indices) if (i % every == 0) text(cv, pr, yl[i], L - 4 * d, T + (i + 0.5f) * ch, tickSz, t.dim, 1f, 0.5f)
         }
-        if (cb != null) drawCbar(cv, pr, p.cmap, p.vmin, p.vmax, R + 8 * d, T, B)
+        if (cb != null) drawCbar(cv, pr, p.cmap, p.vmin, p.vmax, R + 8 * d, T, B, p.title)
     }
 }

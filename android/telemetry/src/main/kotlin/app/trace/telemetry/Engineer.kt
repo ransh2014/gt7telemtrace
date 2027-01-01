@@ -25,6 +25,20 @@ object Engineer {
         return lap + max(0, (lapsOfFuel - FUEL_RESERVE_LAPS).toInt() - 1)   // int() truncates toward zero, like Kotlin's toInt()
     }
 
+    class FuelAdvice(val savePct: Double?, val text: String)
+
+    /** How much less fuel per lap to finish without a stop. GT7 doesn't send the fuel map, so this is a percentage, not a map number. */
+    fun fuelAdvice(spareLaps: Double?, lapsToRun: Int?, reserveLaps: Double = FUEL_RESERVE_LAPS): FuelAdvice {
+        if (spareLaps == null || lapsToRun == null || lapsToRun <= 0) return FuelAdvice(null, "Fuel advice needs a race distance and a few clean laps.")
+        val have = spareLaps + lapsToRun
+        val need = lapsToRun + reserveLaps
+        if (have >= need) return FuelAdvice(0.0, "No fuel saving needed: about ${fixed(have - lapsToRun, 1)} spare laps at the current burn.")
+        if (have <= 0) return FuelAdvice(100.0, "Out of fuel at this pace: a stop is unavoidable.")
+        val save = (1.0 - have / need) * 100.0
+        return FuelAdvice(save, "To make the flag without a stop, burn about ${fixed(save, 1)}% less fuel per lap: lean the fuel map " +
+            "until the burn per lap drops by that much, then re-check after a lap (expect some lost pace).")
+    }
+
     fun pitWindow(lap: Int, totalLaps: Int, snap: Snap, pitLossS: Double = PIT_LOSS_DEFAULT_S, freshGainS: Double? = null): PitWindow {
         val latest = fuelLatestLap(lap, snap.lapsOfFuel)
         val gain = freshGainS ?: snap.paceLossS

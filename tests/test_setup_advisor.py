@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from gt7telem import setup_advisor as sa
+from gt7telem.analysis import setup_advisor as sa
 
 
 def _lap(yaw_gain=1.0, spin=1.0, ride=50.0, n=400, angle=True):

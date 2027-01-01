@@ -1,0 +1,13 @@
+.git
+.github
+.pytest_cache
+**/__pycache__
+android
+build
+choco
+msix
+packaging
+tests
+docs
+tools
+gpg-signing-key

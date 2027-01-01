@@ -11,9 +11,14 @@ from __future__ import annotations
 import threading
 import time
 
-from .. import coach, engineer, ghost, leaderboard, llm, trackdetect, voice
-from .. import udp as telem
+from .. import config
+from ..ai import llm
+from ..analysis import coach, engineer
+from ..data import trackdetect
+from ..online import ghost, leaderboard
+from ..sound import voice
 from . import recorder as rec
+from . import udp as telem
 
 GHOST_SETTLE_S = 3.0
 TYRE_HOT_C = 100
@@ -26,15 +31,31 @@ def tyre_alerts(temps):
     return any(t > TYRE_HOT_C for t in live), any(t < TYRE_COLD_C for t in live)
 
 
+class RaceOver:
+    """True from the flag until the next race or lap starts: an empty tank on the cool down lap is not news."""
+
+    def __init__(self):
+        self.over = False
+
+    def update(self, lap: int, total: int) -> bool:
+        if total > 0 and lap > total:
+            self.over = True
+        elif lap > 0:
+            self.over = False
+        return self.over
+
+
 class LiveEngine:
     def __init__(self, hooks: rec.Hooks | None = None, speak=voice.speak, voice_enabled=lambda: True,
-                 ghost_enabled=lambda: True, analytics_enabled=lambda: False):
+                 ghost_enabled=lambda: True, analytics_enabled=lambda: False, race_engineer=None):
+        self.race_engineer = race_engineer          # raceeng.controller.Controller, or None
         self.hooks = hooks or rec.Hooks()
         self.recorder = rec.Recorder(self.hooks, rec.Session())
         self.recorder.on_lap_complete = self._after_lap
         self.session = self.recorder.s
         self.strategy = telem.StintTracker()
         self.announcer = voice.AlertAnnouncer()
+        self.race_over = RaceOver()
         self.live_coach = coach.LiveCoach()
         self.speak, self.voice_enabled = speak, voice_enabled
         self.ghost_enabled, self.analytics_enabled = ghost_enabled, analytics_enabled
@@ -48,6 +69,7 @@ class LiveEngine:
         self._td_race = {"done": False, "idx": [], "tried": set(), "lap": None}
         self.tips = []
         self._started = False
+        self._timed_at = -1e9
 
     # -- wiring ----------------------------------------------------------------------------------
     def start(self):
@@ -57,10 +79,16 @@ class LiveEngine:
         self._started = True
         telem.set_packet_tap(self.recorder.tap)
         telem.register_event("race_start", lambda p: self.recorder.on_race_start())
-        telem.register_event("race_end", lambda p: self.recorder.on_race_end())
+        telem.register_event("race_end", self._race_end)
         telem.register_event("pause", lambda p: self.recorder.pause())
         telem.register_event("resume", lambda p: self.recorder.resume())
         threading.Thread(target=self._fetch_shared, daemon=True).start()
+
+    def _race_end(self, p):
+        self.recorder.on_race_end(p)
+        if telem.timed.done:                       # the next race on time may be another length
+            config.save(ENGINEER_RACE_MINUTES=0.0)
+            telem.timed.minutes = 0.0
 
     def _fetch_shared(self):
         rows = trackdetect.fetch_shared()
@@ -68,7 +96,7 @@ class LiveEngine:
             self.td_store.set_shared(rows)
 
     def _after_lap(self, samples, ref_samples):
-        from .. import corners
+        from ..analysis import corners
         lap_df, ref_df = corners.frame_from_samples(samples), corners.frame_from_samples(ref_samples)
         if lap_df is None or ref_df is None:
             return
@@ -77,7 +105,7 @@ class LiveEngine:
             self.hooks.log(f"{corners.describe_time_loss(deltas, 3)}  (vs your reference lap)")
         self.tips = coach.analyse(lap_df, ref_df)
         self.hooks.log(coach.describe(self.tips))
-        self.live_coach.set_tips(self.tips)          # spoken cues stay rules-based and instant
+        self.live_coach.set_tips(coach.named(self.tips, lap_df))          # spoken cues stay rules-based and instant
         llm.reword_async(self.tips, self.hooks.log)  # local AI wording, if switched on: logged a moment later
 
     def _learn_track(self, samples, incomplete, ui_track):
@@ -138,13 +166,16 @@ class LiveEngine:
         except Exception:
             snap = {}
         out["strategy"] = snap
+        if now - self._timed_at >= 2.0:
+            self._timed_at = now
+            telem.timed.minutes = float(config.load().get("ENGINEER_RACE_MINUTES", 0) or 0)
         self.recorder.auto_lap_step(d, now)
 
         # lap clock
         if cur_lap != self.prev_lap:
             self.lap_start_t, self.prev_lap = now, cur_lap
         pos = float(d.get("track_position") or 0)
-        running = rec.lap_clock_running(cur_lap, tot, s.paused, bool(d.get("car_on_track", True)), d.get("loading"))
+        running = rec.lap_clock_running(cur_lap, tot, s.paused, bool(d.get("car_on_track", True)) or s.replay, d.get("loading"))
         live_ms = d.get("current_lap_ms")
         if not running:
             elapsed, self.lap_start_t = 0.0, None
@@ -164,16 +195,24 @@ class LiveEngine:
         top = self.ghosts.get((car, track)) if self.ghost_enabled() else None
         out["gap"] = top.gap(pos, elapsed) if top is not None and elapsed > 0.5 else None
 
+        racing = False
+        if self.race_engineer is not None and not s.replay:      # it has nothing to say about someone else's lap
+            self.race_engineer.post(d, self.hooks.laps_folder() if track else "", track, car)
+            out["engineer"] = self.race_engineer.state()
+            racing = self.race_engineer.racing          # it does the talking: no second voice over it
+
         # alerts, coach cue and pit call
         fuel_laps = snap.get("laps_of_fuel")
         hot, cold = tyre_alerts(temps)
         active = {k for k, on in (("fuel", fuel_laps is not None and fuel_laps < 2), ("hot", hot), ("cold", cold)) if on}
+        if self.race_over.update(cur_lap, tot) or (out.get("engineer") or {}).get("over"):
+            active = set()
         out["alerts"] = sorted(active)
-        if self.voice_enabled() and not s.paused:
+        if self.voice_enabled() and not s.paused and not racing and not s.replay:
             for line in self.announcer.update(active, now, fuel_laps=fuel_laps if fuel_laps is not None else 99):
                 self.speak(line)
         msg = None
-        if not s.paused:
+        if not s.paused and not s.replay and not racing and not (self.race_engineer and self.race_engineer.talking):
             msg = self.live_coach.update(pos, float(d.get("speed_kmh") or 0))
             if not msg and tot > 0 and cur_lap > 0:
                 call = engineer.pit_call(cur_lap, tot, snap, last_called=self.radio["lap"])
@@ -230,10 +269,10 @@ class LiveEngine:
                     self.td_lap = lap
             else:
                 self.td_lap = lap
-                for name, _d in self.td_store.match(fp):
-                    if name not in self.td_rejected:
-                        self.track_offer = name
-                        return
+                name = self.td_store.only(fp)
+                if name and name not in self.td_rejected:
+                    self.track_offer = name
+                    return
         if s.race_recording and not self._td_race["done"] and s.race_samples:
             t = self._td_race
             smp = s.race_samples
@@ -251,11 +290,11 @@ class LiveEngine:
                 if fp is None:
                     continue
                 t["tried"].add(i)
-                for name, _d in self.td_store.match(fp):
-                    if name not in self.td_rejected:
-                        t["done"] = True
-                        self.track_offer = name
-                        return
+                name = self.td_store.only(fp)
+                if name and name not in self.td_rejected:
+                    t["done"] = True
+                    self.track_offer = name
+                    return
             if len(t["tried"]) >= 2:
                 t["done"] = True
 

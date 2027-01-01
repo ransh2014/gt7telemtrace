@@ -23,3 +23,11 @@ def _guarded_urlopen(url, *args, **kwargs):
 @pytest.fixture(autouse=True)
 def _no_internet(monkeypatch):
     monkeypatch.setattr(urllib.request, "urlopen", _guarded_urlopen)
+
+
+@pytest.fixture(autouse=True)
+def _no_race_on_time(monkeypatch):
+    """A race length one test set must not reach the next."""
+    from gt7telem.core import timed, udp
+    monkeypatch.setattr(udp, "timed", timed.TimedRace())
+    monkeypatch.setattr(udp, "_race_timed", False)

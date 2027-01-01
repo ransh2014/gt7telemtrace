@@ -4,7 +4,7 @@ import math
 import numpy as np
 import pandas as pd
 
-from gt7telem import dyno
+from gt7telem.analysis import dyno
 
 MASS = 1400.0
 C0, C1 = 0.12, 3e-4
@@ -117,7 +117,7 @@ def test_dyno_tab_draws_from_a_loaded_lap():
     pytest.importorskip("tkinter")
     from matplotlib.figure import Figure
 
-    from gt7telem import lap_analyst
+    from gt7telem.windows import lap_analyst
     raw = sim()
     data = {"car": "Test Car", "lap_time_s": 60.0, "tyre_radius_m": 0.33,
             "gear_ratios": [3.2, 2.1, 1.6, 1.25, 1.0, 0.82, 0.0, 0.0],

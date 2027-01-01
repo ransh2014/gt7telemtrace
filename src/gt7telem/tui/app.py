@@ -36,11 +36,17 @@ from textual.widgets import (
 )
 from textual_plotext import PlotextPlot
 
-from .. import __version__, config, llm, records, udp, webui_server
-from .. import labels as L
-from ..core import actions, charts, registry
+from .. import __version__, config
+from ..ai import llm
+from ..core import actions, charts, registry, udp
 from ..core.live import LiveEngine
 from ..core.recorder import Hooks
+from ..laps import records
+from ..look import labels as L
+from ..look import units
+from ..raceeng import inputs
+from ..raceeng.controller import Controller
+from ..web import webui_server
 from .chartview import ChartGrid
 
 BAR = "█"
@@ -177,7 +183,14 @@ class LivePane(Vertical):
             gear_info=lambda: (list(udp.get("gear_ratios") or []), float(udp.get("tyre_radius_m") or 0.0)),
         )
         return LiveEngine(hooks, voice_enabled=lambda: cfg("VOICE_ENABLED"), ghost_enabled=lambda: cfg("GHOST_ENABLED"),
-                          analytics_enabled=lambda: cfg("ANALYTICS_ENABLED", False))
+                          analytics_enabled=lambda: cfg("ANALYTICS_ENABLED", False),
+                          race_engineer=self._make_race_engineer())
+
+    def _make_race_engineer(self):
+        if not config.load().get("RACE_ENGINEER", True):
+            return None
+        return Controller(voice_enabled=lambda: config.load().get("VOICE_ENABLED", True), log=self._log,
+                          pressed=inputs.Pressed())
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="conn"):
@@ -294,7 +307,7 @@ class LivePane(Vertical):
                                          "vs_top": out["gap"], "cur_ms": int(out["cur_elapsed"] * 1000) or None,
                                          "car": self.query_one("#car", Input).value or d.get("car_name"),
                                          "track": self.query_one("#track", Input).value or d.get("track_name"),
-                                         "coach": out["cue"]})
+                                         "coach": out["cue"], "engineer": out.get("engineer")})
         self.query_one("#gauges", Static).update(self._gauges(f, out))
         if f["x"] or f["z"]:
             if f["spd"] > 1:
@@ -309,7 +322,7 @@ class LivePane(Vertical):
             if show:
                 t.append(f" {label} ", style=f"bold white on {colour}").append(" ")
         t.append("\n")
-        t.append(f"  {f['spd']:6.0f} km/h   gear {f['gear'] if f['gear'] > 0 else 'N'}"
+        t.append(f"  {units.speed(f['spd']):6.0f} {units.speed_unit()}   gear {f['gear'] if f['gear'] > 0 else 'N'}"
                  f"{'  (shift to ' + str(f['sug']) + ')' if f['sug'] else ''}\n\n")
         mx = f["maxrpm"] or 8000
         t.append("  RPM   ").append_text(bar(f["rpm"] / mx, 32, "red" if f["lim"] else "cyan"))
@@ -338,6 +351,10 @@ class LivePane(Vertical):
             t.append("  " + "  ".join(names[a] for a in out["alerts"]) + "\n", style="bold yellow")
         if f["tcs"] or f["asm"]:
             t.append("  " + ("TCS " if f["tcs"] else "") + ("ASM" if f["asm"] else "") + "\n", style="yellow")
+        if f["eng"]:
+            t.append(f"\n  RADIO: {f['eng']}\n", style="bold white on red" if f["engu"] else "bold")
+        if f["engs"]:
+            t.append(f"  {f['engs']}\n", style="bold yellow")
         if f["coach"]:
             t.append(f"\n  >> {f['coach']}\n", style="bold cyan")
         return t
@@ -451,12 +468,12 @@ class ReplayScreen(ModalScreen):
     def _draw(self, full=False):
         r = self.df.iloc[self.i]
         t = Text()
-        t.append(f"  t {r['t']:7.2f}s   speed {r['speed_kmh']:5.0f} km/h   gear {int(r['gear'])}   rpm {r['rpm']:5.0f}"
+        t.append(f"  t {r['t']:7.2f}s   speed {units.speed(r['speed_kmh']):5.0f} {units.speed_unit()}   gear {int(r['gear'])}   rpm {r['rpm']:5.0f}"
                  f"   pos {r['track_position']:6.0f} m   x{self.rate:g}\n")
         t.append("  THR   ").append_text(bar(r["throttle"], 30, "green")).append("\n")
         t.append("  BRK   ").append_text(bar(r["brake"], 30, "red")).append("\n")
         t.append("  STEER ").append_text(bar((r["steering"] + 1) / 2, 30, "cyan")).append(f"  {r['steering']:+.2f}\n")
-        t.append(f"  Tyres C  {r['tyre_temp_fl']:.0f} {r['tyre_temp_fr']:.0f} / {r['tyre_temp_rl']:.0f} {r['tyre_temp_rr']:.0f}"
+        t.append(f"  Tyres {units.temp_letter()}  {units.temp(r['tyre_temp_fl']):.0f} {units.temp(r['tyre_temp_fr']):.0f} / {units.temp(r['tyre_temp_rl']):.0f} {units.temp(r['tyre_temp_rr']):.0f}"
                  f"    fuel {r['fuel_remaining']:.1f}\n")
         t.append(f"  G  lat {r['lat_g']:+.2f}  long {r['long_g']:+.2f}\n")
         if self.dfb is not None:
@@ -464,7 +481,7 @@ class ReplayScreen(ModalScreen):
             j = int(abs(self.dfb["track_position"].to_numpy(dtype=float) - pos).argmin())
             rb = self.dfb.iloc[j]
             gap = r["t"] - rb["t"]
-            t.append(f"  vs Lap B at this spot: {gap:+.2f}s   B speed {rb['speed_kmh']:.0f} km/h\n",
+            t.append(f"  vs Lap B at this spot: {gap:+.2f}s   B speed {units.speed(rb['speed_kmh']):.0f} {units.speed_unit()}\n",
                      style="green" if gap <= 0 else "red")
         self.query_one("#rp-info", Static).update(t)
         plot = self.query_one("#rp-map", PlotextPlot)
@@ -514,11 +531,11 @@ class AnalystPane(Vertical):
         return registry.LAP_ACTIONS
 
     def scan_files(self):
-        from ..lap_charts import _scan_laps
+        from ..analysis.lap_charts import _scan_laps
         return _scan_laps(laps_folder())
 
     def load_file(self, path):
-        from ..lap_charts import load_lap
+        from ..analysis.lap_charts import load_lap
         return load_lap(path)
 
     def compare_on(self) -> bool:
@@ -533,7 +550,7 @@ class AnalystPane(Vertical):
         return charts.lap_chart(group, self.df_a, dfb, extra=extra, consensus=self.consensus, pool=pool)
 
     def run_tool(self, kind, worder=None):
-        from .. import analysis_tools
+        from ..analysis import analysis_tools
         return analysis_tools.lap_tool(kind, self.df_a, self.df_b, self.data_a, self.data_b,
                                        [e["df"] for e in self.extra], worder=worder)
 
@@ -640,7 +657,7 @@ class AnalystPane(Vertical):
     async def _theory_done(self, path, found):
         if path == self.path_a:
             self.theory_disk = found
-            if self.query_one("#group", Select).value == "Theoretical":
+            if self.query_one("#group", Select).value in registry.POOL_GROUPS:
                 await self.draw()
 
     @on(Select.Changed, "#group")
@@ -675,7 +692,7 @@ class AnalystPane(Vertical):
             return
         """Lap A (Lap B as reference when Compare is on) burned into a gameplay video, through the same videosync code as the
         desktop window. The preview is saved as a PNG you can open; the export runs on a worker thread with progress notes."""
-        from .. import videosync
+        from ..analysis import videosync
         if not actions.video_ffmpeg():
             self.app.notify(videosync.INSTALL_HINT, severity="warning")
             return
@@ -816,7 +833,7 @@ class AnalystPane(Vertical):
                 else:
                     self.app.notify(f"Saved {path} ({rep.text()})")
         elif kind == "replay3d":
-            from .. import analysis_tools
+            from ..analysis import analysis_tools
             if not analysis_tools.replay_ok(self.df_a):
                 self.app.notify("This lap has no position data to replay.", severity="warning")
                 return
@@ -912,7 +929,7 @@ class AnalystPane(Vertical):
 
     async def _share(self):
         """Share lap link: confirm first (nothing is uploaded until the answer is YES), then upload, copy and show the link."""
-        from .. import sharelink
+        from ..online import sharelink
         d = self.data_a
         if not d:
             self.app.notify(L.SHARE_NEEDS_LAP, severity="warning")
@@ -943,7 +960,7 @@ class AnalystPane(Vertical):
             self.app.notify(L.SHARE_LINK_IS.format(link=res.link))
 
     async def _unshare(self):
-        from .. import sharelink
+        from ..online import sharelink
         d = self.data_a
         if not d:
             self.app.notify(L.SHARE_NEEDS_LAP, severity="warning")
@@ -1011,19 +1028,21 @@ class RacePane(AnalystPane):
         return rows
 
     def load_file(self, path):
-        from ..race_charts import load_race
-        return load_race(path)
+        from ..analysis.race_charts import load_race
+        data, df = load_race(path)
+        data.pop("samples", None)     # the charts and tools read the frame
+        return data, df
 
     def chart_spec(self, group):
         return charts.race_chart(group, self.df_a, self.df_b if self.compare_on() else None)
 
     def run_tool(self, kind, worder=None):
-        from .. import analysis_tools
-        from ..race_charts import race_lap_frames
+        from ..analysis import analysis_tools
+        from ..analysis.race_charts import race_lap_frames
         return L.REPORT_RACE, analysis_tools.race_report(kind, race_lap_frames(self.df_a), worder=worder)
 
     def export_csv(self, path):
-        from ..race_charts import export_csv
+        from ..analysis.race_charts import export_csv
         export_csv(self.df_a, path)
 
     def export_html(self, path, group, dfb):

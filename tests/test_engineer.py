@@ -1,4 +1,4 @@
-from gt7telem import engineer as e
+from gt7telem.analysis import engineer as e
 
 
 def snap(**kw):
@@ -48,3 +48,15 @@ def test_pit_call_sequence():
     msg, kind = e.pit_call(w.latest, 20, s, w)
     assert kind == "box" and "Box" in msg
     assert e.pit_call(w.latest, 20, s, w, last_called=w.latest) is None
+
+
+def test_fuel_map_advice_needs_saving():
+    # 8 laps of fuel at this burn, 10 laps to run, 0.5 reserve -> must burn 1 - 8/10.5 = 23.8 % less
+    r = e.fuel_map_advice(spare_laps=-2.0, laps_to_run=10)
+    assert r["needed"] is True and abs(r["save_pct"] - 23.809) < 0.01 and "less fuel per lap" in r["text"]
+
+
+def test_fuel_map_advice_not_needed_and_unknown():
+    assert e.fuel_map_advice(3.0, 10)["needed"] is False
+    assert e.fuel_map_advice(None, 10)["save_pct"] is None
+    assert e.fuel_map_advice(1.0, 0)["save_pct"] is None

@@ -1,6 +1,6 @@
 import numpy as np
 
-from gt7telem import dyno_compare as dc
+from gt7telem.analysis import dyno_compare as dc
 
 
 def _res(peak=10.0, lim=7000.0, top_kmh=250.0, lo=2500.0):

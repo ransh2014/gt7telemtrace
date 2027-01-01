@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 from test_corners import _lap
 
-from gt7telem import driver_dna as dna
+from gt7telem.analysis import driver_dna as dna
 
 
 def _with_steer(df, smooth=True):

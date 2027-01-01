@@ -18,6 +18,7 @@ OUT = ASSETS / "webui.html"
 OUT_LOGIN = ASSETS / "webui_login.html"
 OUT_OVERLAY = ASSETS / "overlay.html"
 OUT_REPLAY = ASSETS / "replay3d.html"
+OUT_BUILDER = ASSETS / "overlay_builder.html"
 OUT_QR = REPO / "android" / "telemetry" / "src" / "test" / "resources" / "qr_golden.json"
 
 # what the Dashboard really encodes, plus edge sizes for each QR version boundary
@@ -30,28 +31,33 @@ QR_SAMPLES = [
 
 
 def render() -> str:
-    from gt7telem.webui_page import PAGE
+    from gt7telem.web.webui_page import PAGE
     return PAGE
 
 
 def render_login() -> str:
-    from gt7telem.webui_login import LOGIN_PAGE
+    from gt7telem.web.webui_login import LOGIN_PAGE
     return LOGIN_PAGE
 
 
 def render_overlay() -> str:
-    from gt7telem.overlay_page import OVERLAY
+    from gt7telem.web.overlay_page import OVERLAY
     return OVERLAY
+
+
+def render_builder() -> str:
+    from gt7telem.web.overlay_page import BUILDER
+    return BUILDER
 
 
 def render_replay() -> str:
     """The 3D replay page template (replay3d._PAGE) the phone fills in for its HTML export."""
-    from gt7telem.replay3d import _PAGE
+    from gt7telem.analysis.replay3d import _PAGE
     return _PAGE
 
 
 def render_qr_golden() -> str:
-    from gt7telem import qr
+    from gt7telem.web import qr
     rows = []
     for text in QR_SAMPLES:
         m = qr.encode(text)
@@ -62,6 +68,6 @@ def render_qr_golden() -> str:
 if __name__ == "__main__":
     OUT.parent.mkdir(parents=True, exist_ok=True)
     for path, text in ((OUT, render()), (OUT_LOGIN, render_login()), (OUT_OVERLAY, render_overlay()),
-                       (OUT_REPLAY, render_replay()), (OUT_QR, render_qr_golden())):
+                       (OUT_REPLAY, render_replay()), (OUT_BUILDER, render_builder()), (OUT_QR, render_qr_golden())):
         path.write_text(text, encoding="utf-8", newline="\n")
         print(f"wrote {path} ({path.stat().st_size} bytes)")

@@ -24,6 +24,21 @@ import java.net.URL
 import java.util.Locale
 import kotlin.concurrent.thread
 
+/** voice.PERSONAS: who words the spoken fuel and tyre alerts. The race engineer has personalities of its own. */
+object Personas {
+    class P(val label: String, val lead: String, val fuel: String, val fuelLaps: String, val hot: String, val cold: String)
+    val ALL = linkedMapOf(
+        "standard" to P("Standard", "", "Fuel low", "Fuel low. About {laps} laps left", "Tyres overheating", "Tyres cold"),
+        "engineer" to P("Race engineer", "Radio check. ", "Engineer here. Fuel is getting low, start saving", "Engineer here. Fuel is getting low, about {laps} laps in the tank",
+            "Engineer here. Tyres are overheating, ease off the slides", "Engineer here. Tyres are cold, build the temperature"),
+        "coach" to P("Friendly coach", "Heads up. ", "Heads up, fuel is running low", "Heads up, fuel is running low, roughly {laps} laps left",
+            "Heads up, the tyres are getting hot", "Heads up, the tyres are still cold"),
+        "terse" to P("Terse", "", "Fuel", "Fuel, {laps} laps", "Tyres hot", "Tyres cold"))
+    @Volatile var now = "standard"
+    val p get() = ALL[now] ?: ALL.getValue("standard")
+    fun lead(text: String) = p.lead + text
+}
+
 /** voice.AlertAnnouncer: turns per-frame alert flags into a few spoken lines. Pure -- feed it the time. */
 class AlertAnnouncer(private val repeatS: Double = 60.0, private val clearS: Double = 5.0) {
     private val spokenAt = HashMap<String, Double>()
@@ -45,10 +60,10 @@ class AlertAnnouncer(private val repeatS: Double = 60.0, private val clearS: Dou
         return out
     }
     private fun message(kind: String, fuelLaps: Double?) = when {
-        kind == "fuel" && fuelLaps != null && fuelLaps > 0 && fuelLaps < 99 -> "Fuel low. About ${"%.1f".format(Locale.ROOT, fuelLaps)} laps left"
-        kind == "fuel" -> "Fuel low"
-        kind == "hot" -> "Tyres overheating"
-        else -> "Tyres cold"
+        kind == "fuel" && fuelLaps != null && fuelLaps > 0 && fuelLaps < 99 -> Personas.p.fuelLaps.replace("{laps}", "%.1f".format(Locale.ROOT, fuelLaps))
+        kind == "fuel" -> Personas.p.fuel
+        kind == "hot" -> Personas.p.hot
+        else -> Personas.p.cold
     }
 }
 
@@ -79,7 +94,7 @@ class Alerts(private val ctx: Context) {
     fun speak(text: String) {
         try {
             prepareVoice()
-            if (ttsReady) tts?.speak(text, TextToSpeech.QUEUE_ADD, null, "trace-${System.nanoTime()}") else beep()
+            if (ttsReady) tts?.speak(app.trace.telemetry.Units.text(text), TextToSpeech.QUEUE_ADD, null, "trace-${System.nanoTime()}") else beep()
         } catch (_: Exception) { beep() }
     }
 
@@ -89,6 +104,27 @@ class Alerts(private val ctx: Context) {
             tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 250)
             thread(isDaemon = true) { Thread.sleep(500); tg.release() }
         } catch (_: Exception) {}
+    }
+
+    private var shiftTone: ToneGenerator? = null
+    /** sounds.beep: one short beep. The tone generator is kept, so it sounds the moment it's asked for. */
+    fun shiftBeep() {
+        try { (shiftTone ?: ToneGenerator(AudioManager.STREAM_MUSIC, 90).also { shiftTone = it }).startTone(ToneGenerator.TONE_PROP_BEEP, 90) } catch (_: Exception) { shiftTone = null }
+    }
+
+    private val playing = java.util.Collections.synchronizedSet(HashSet<android.media.MediaPlayer>())       // held, or Android could tidy a player away mid-sound
+    /** Play a sound to the end, next to whatever is being said. [from]: null for TRACE's own cheer, else a file you picked. */
+    fun play(from: android.net.Uri?, failed: () -> Unit = {}) {
+        val p = android.media.MediaPlayer()
+        playing.add(p)
+        try {
+            p.setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).build())
+            if (from == null) ctx.assets.openFd("cheer.wav").use { p.setDataSource(it.fileDescriptor, it.startOffset, it.length) } else p.setDataSource(ctx, from)
+            p.setOnCompletionListener { playing.remove(it); it.release() }
+            p.setOnErrorListener { mp, _, _ -> playing.remove(mp); mp.release(); failed(); true }
+            p.setOnPreparedListener { it.start() }
+            p.prepareAsync()
+        } catch (_: Exception) { playing.remove(p); p.release(); failed() }
     }
 
     /** Loud repeating siren on the alarm stream, for a low-battery warning nobody has acknowledged. */
@@ -103,8 +139,8 @@ class Alerts(private val ctx: Context) {
     }
 
     /** notify.notify: a phone notification plus the alert sound. Never throws. */
-    fun notify(title: String, message: String) {
-        beep()
+    fun notify(title: String, message: String, sound: Boolean = true) {
+        if (sound) beep()
         try {
             if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
             val n = NotificationCompat.Builder(ctx, chan).setSmallIcon(android.R.drawable.ic_dialog_info)
@@ -114,7 +150,7 @@ class Alerts(private val ctx: Context) {
         } catch (_: Exception) {}
     }
 
-    fun shutdown() { try { tts?.shutdown() } catch (_: Exception) {}; tts = null; ttsReady = false }
+    fun shutdown() { try { shiftTone?.release() } catch (_: Exception) {}; shiftTone = null; try { tts?.shutdown() } catch (_: Exception) {}; tts = null; ttsReady = false }
 }
 
 /** metrics_server.py: Prometheus text endpoint (gt7_* gauges) on a plain ServerSocket. Off by default. */

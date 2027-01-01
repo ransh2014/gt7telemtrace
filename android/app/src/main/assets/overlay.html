@@ -11,7 +11,9 @@ letter-spacing:.12em;text-transform:uppercase;margin-top:4px}
 .bar{width:14px;height:90px;background:rgba(255,255,255,.1);border-radius:3px;position:relative;overflow:hidden}
 .bar i{position:absolute;left:0;right:0;bottom:0;height:0}#bt i{background:#3c9a5f}#bb i{background:#c8102e}
 .pair{display:flex;gap:6px}.ahead{color:#3c9a5f}.behind{color:#e2455a}.msg{font:600 20px Sora,system-ui,sans-serif;
-max-width:420px}.hide{display:none}
+max-width:420px}.hide{display:none}.rpmbar{width:220px;height:16px;background:rgba(255,255,255,.1);border-radius:3px;overflow:hidden}
+.rpmbar i{display:block;height:100%;width:0;background:#3c9a5f}.tyres{display:grid;grid-template-columns:repeat(2,64px);gap:4px}
+.tyres b{font:700 18px ui-monospace,monospace;text-align:center;border-radius:4px;padding:4px 0;background:rgba(255,255,255,.08)}
 </style></head><body>
 <div id="o" class="bl">
 <div class="card w-speed"><div class="big" id="spd">0</div><div class="sm">km/h</div></div>
@@ -20,16 +22,24 @@ max-width:420px}.hide{display:none}
 <div class="card w-delta"><div class="big" id="delta">--</div><div class="sm" id="dl">vs best</div></div>
 <div class="card w-lap"><div class="big" id="lap" style="font-size:32px">--</div><div class="sm" id="lapl">lap</div></div>
 <div class="card w-fuel"><div class="big" id="fuel" style="font-size:32px">--</div><div class="sm">laps of fuel</div></div>
+<div class="card w-rpm"><div class="rpmbar"><i id="rpmf"></i></div><div class="sm" id="rpmt">rpm</div></div>
+<div class="card w-tyres"><div class="tyres"><b id="t0">--</b><b id="t1">--</b><b id="t2">--</b><b id="t3">--</b></div><div class="sm">tyre &deg;C</div></div>
+<div class="card w-top"><div class="big" id="top" style="font-size:32px">--</div><div class="sm">vs top lap</div></div>
+<div class="card w-best"><div class="big" id="best" style="font-size:32px">--</div><div class="sm">best lap</div></div>
+<div class="card w-fsave"><div class="big" id="fsave" style="font-size:32px">--</div><div class="sm">fuel save %</div></div>
+<div class="card w-pit"><div class="big" id="pit" style="font-size:32px">--</div><div class="sm">pit by lap</div></div>
 <div class="card w-coach"><div class="msg" id="coach"></div><div class="sm">coach</div></div>
 </div>
 <script>
 var q=new URLSearchParams(location.search),want=(q.get("w")||"speed,gear,inputs,delta,lap,coach").split(","),
 pos=q.get("pos");if(["bl","br","tl","tr"].indexOf(pos)>=0)document.getElementById("o").className=pos;
+var sc=parseFloat(q.get("s"));if(sc>0.3&&sc<4)document.getElementById("o").style.zoom=sc;
 document.querySelectorAll(".card").forEach(function(c){var k=c.className.match(/w-(\w+)/)[1];
 if(want.indexOf(k)<0)c.classList.add("hide")});
 function $(i){return document.getElementById(i)}
 function ft(ms){if(!ms||ms<=0)return"--";var m=Math.floor(ms/60000),s=(ms%60000)/1000;return m+":"+(s<10?"0":"")+s.toFixed(3)}
-var backoff=1000;
+var backoff=1000,spoken="",voiceOn=q.get("voice")==="1"&&"speechSynthesis" in window;
+function say(t){if(!voiceOn||!t||t===spoken)return;spoken=t;try{var u=new SpeechSynthesisUtterance(t);speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
 function connect(){var ws;try{ws=new WebSocket((location.protocol==="https:"?"wss://":"ws://")+location.host+"/ws")}
 catch(e){setTimeout(connect,backoff);return}
 ws.onopen=function(){backoff=1000};
@@ -40,7 +50,14 @@ $("bt").firstChild.style.height=(m.thr*100)+"%";$("bb").firstChild.style.height=
 var d=$("delta");if(m.delta==null){d.textContent="--";d.className="big"}else{d.textContent=(m.delta>0?"+":"")+m.delta.toFixed(2);
 d.className="big "+(m.delta>0?"behind":"ahead")}
 $("lapl").textContent="lap "+m.lap+(m.laps?"/"+m.laps:"");$("lap").textContent=ft(m.cur||m.last);
-$("fuel").textContent=m.fl==null?"--":m.fl.toFixed(1);$("coach").textContent=m.coach||""};
+$("fuel").textContent=m.fl==null?"--":m.fl.toFixed(1);
+var rf=m.maxrpm>0?Math.min(1,m.rpm/m.maxrpm):0;$("rpmf").style.width=(rf*100)+"%";$("rpmf").style.background=m.warnrpm>0&&m.rpm>=m.warnrpm?"#c8102e":rf>0.9?"#e2b93c":"#3c9a5f";
+$("rpmt").textContent=m.rpm+" rpm";
+for(var i=0;i<4;i++){var tv=m.tt?m.tt[i]:0,te=$("t"+i);te.textContent=tv>0?Math.round(tv):"--";
+te.style.color=tv<=0?"#96949c":tv<60?"#5aa0e0":tv<80?"#3c9a5f":tv<100?"#e2b93c":"#e2455a"}
+$("top").textContent=m.top==null?"--":(m.top>0?"+":"")+m.top.toFixed(2);$("top").className="big "+(m.top==null?"":m.top>0?"behind":"ahead");
+$("best").textContent=ft(m.best);$("fsave").textContent=m.fsave==null?"--":m.fsave>0?m.fsave.toFixed(1):"ok";
+$("pit").textContent=m.pit==null?"--":m.pit;$("coach").textContent=m.coach||"";say(m.coach||"")};
 ws.onclose=function(){setTimeout(connect,backoff);backoff=Math.min(backoff*2,8000)};ws.onerror=function(){ws.close()}}
 connect();
 </script></body></html>

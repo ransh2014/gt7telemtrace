@@ -3,7 +3,9 @@ import threading
 import time
 from types import SimpleNamespace
 
-from gt7telem import config, dashboard, voice
+from gt7telem import config
+from gt7telem.sound import voice
+from gt7telem.windows import dashboard
 
 
 def _which(*present):
@@ -132,3 +134,21 @@ def test_voice_toggle_persists_and_mutes(tmp_path, monkeypatch):
     assert config.VOICE_ENABLED is True and config.load()["VOICE_ENABLED"] is True
     fake._speak_alerts(True, False, False, 1.0)
     assert spoken == ["Fuel low. About 1.0 laps left"]
+
+
+def test_personas_reword_alerts_and_lead_in_tips_without_touching_numbers():
+    from gt7telem.sound import voice
+    try:
+        voice.set_persona("terse")
+        a = voice.AlertAnnouncer()
+        assert a.update({"fuel"}, 0.0, fuel_laps=1.4) == ["Fuel, 1.4 laps"]
+        assert voice.persona_text("Brake 14 m later at T4") == "Brake 14 m later at T4"
+        voice.set_persona("engineer")
+        line = voice.AlertAnnouncer().update({"hot"}, 0.0)[0]
+        assert line.startswith("Engineer here") and voice.persona_text(line) == str(line)    # not led-in twice
+        assert voice.persona_text("Box this lap. Box, box.") == "Radio check. Box this lap. Box, box."
+        assert "Brake 14 m later at T4" in voice.persona_text("Brake 14 m later at T4")
+        assert voice.set_persona("nonsense") == "standard" and voice.get_persona() == "standard"
+        assert voice.AlertAnnouncer().update({"cold"}, 0.0) == ["Tyres cold"]
+    finally:
+        voice.set_persona("standard")

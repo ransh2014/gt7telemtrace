@@ -4,7 +4,7 @@ CI runs this before building the AI flavor of the Android app:
 
     python tools/fetch_ai_assets.py android/app/src/ai/assets
 
-The model URL and SHA-256 are the ones the desktop app uses (src/gt7telem/llm.py), so both platforms carry the very
+The model URL and SHA-256 are the ones the desktop app uses (src/gt7telem/ai/llm.py), so both platforms carry the very
 same file. The file is verified against the pinned SHA-256 every time; an existing file with the right checksum is kept
 (that is what makes the CI cache work), anything else is replaced, and a download that does not match fails the build.
 """
@@ -27,14 +27,14 @@ def sha256_of(path: Path) -> str:
 
 
 def load_llm():
-    """gt7telem.llm. On a CI runner with no numpy/pandas the package itself can't be imported, but llm.py needs none of
+    """gt7telem.ai.llm. On a CI runner with no numpy/pandas the package itself can't be imported, but llm.py needs none of
     that (its package imports are all inside functions), so it is loaded straight from its file instead."""
     try:
-        from gt7telem import llm
+        from gt7telem.ai import llm
         return llm
     except ImportError:
         import importlib.util
-        spec = importlib.util.spec_from_file_location("gt7telem_llm_standalone", REPO / "src" / "gt7telem" / "llm.py")
+        spec = importlib.util.spec_from_file_location("gt7telem_llm_standalone", REPO / "src" / "gt7telem" / "ai" / "llm.py")
         mod = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = mod
         spec.loader.exec_module(mod)

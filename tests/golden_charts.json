@@ -147,6 +147,14 @@
    "Speed vs Throttle"
   ]
  },
+ "lap/Lap Spread": {
+  "axes": 1,
+  "fp": "516380af463af234",
+  "lines": 0,
+  "titles": [
+   ""
+  ]
+ },
  "lap/Maps": {
   "axes": 4,
   "fp": "8ec06dc4510ca92c",
@@ -224,12 +232,13 @@
   ]
  },
  "lap/Timeline": {
-  "axes": 2,
-  "fp": "a1141890d5cbdc71",
+  "axes": 3,
+  "fp": "1ae52440e0ded9b5",
   "lines": 0,
   "titles": [
    "Lap Timeline \u2014 A",
-   "Lap Timeline \u2014 B"
+   "Lap Timeline \u2014 B",
+   "Chassis events (Lap A): none detected"
   ]
  },
  "lap/Traction": {
@@ -415,7 +424,7 @@
  },
  "race/Race": {
   "axes": 4,
-  "fp": "40693b88e19cb9fa",
+  "fp": "407a1100cfc4a4f0",
   "lines": 2,
   "titles": [
    "",

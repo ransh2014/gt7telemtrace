@@ -1,7 +1,7 @@
 import csv
 
-from gt7telem import tracks
-from gt7telem.tracks import all_track_names, get_track_name
+from gt7telem.data import tracks
+from gt7telem.data.tracks import all_track_names, get_track_name
 
 
 def _first_csv_row():
@@ -33,7 +33,8 @@ def test_all_track_names_is_sorted_and_nonempty():
 
 # ── local track additions survive upgrades ─────────────────────────────────
 def test_add_track_writes_local_file_only(tmp_path, monkeypatch):
-    from gt7telem import add_track, config, tracks
+    from gt7telem import config
+    from gt7telem.data import add_track, tracks
     monkeypatch.setattr(config, "_base_dir", lambda: tmp_path)
     monkeypatch.setattr(tracks._runtime_config, "_base_dir", lambda: tmp_path)
     shipped_before = add_track.SHIPPED_CSV.read_bytes()

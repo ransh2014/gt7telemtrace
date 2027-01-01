@@ -17,7 +17,7 @@ import tempfile
 from unittest.mock import MagicMock
 
 for m in ["tkinter", "tkinter.filedialog", "tkinter.messagebox", "tkinter.simpledialog", "tkinter.ttk",
-          "matplotlib.backends.backend_tkagg", "gt7telem.auth"]:
+          "matplotlib.backends.backend_tkagg", "gt7telem.online.auth"]:
     sys.modules[m] = MagicMock()
 import matplotlib  # noqa: E402
 
@@ -25,31 +25,18 @@ matplotlib.use = lambda *a, **k: None
 sys.path.insert(0, "src")
 import datetime as dt  # noqa: E402
 
-import gt7telem  # noqa: E402
+import gt7telem.online  # noqa: E402
 
-gt7telem.auth = sys.modules["gt7telem.auth"]
+gt7telem.online.auth = sys.modules["gt7telem.online.auth"]
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
-from gt7telem import (  # noqa: E402
-    analysis_tools as at,
-)
-from gt7telem import (  # noqa: E402
-    coach,
-    corners,
-    driver_dna,
-    dyno,
-    dyno_compare,
-    engineer,
-    groups,
-    llm,
-    planner,
-    replay3d,
-    setup_advisor,
-    validate,
-)
-from gt7telem import lap_analyst as la  # noqa: E402
-from gt7telem import race_analyst as ra  # noqa: E402
+from gt7telem.analysis import analysis_tools as at  # noqa: E402
+from gt7telem.ai import llm  # noqa: E402
+from gt7telem.analysis import coach, corners, driver_dna, dyno, dyno_compare, engineer, planner, replay3d, setup_advisor, validate  # noqa: E402
+from gt7telem.online import groups  # noqa: E402
+from gt7telem.windows import lap_analyst as la  # noqa: E402
+from gt7telem.windows import race_analyst as ra  # noqa: E402
 
 RES = "android/telemetry/src/test/resources"
 OUT = os.path.join(RES, "golden4.json.gz")
@@ -429,8 +416,8 @@ G["llm"]["describe"] = {
 }
 
 # ---------------------------------------------------------------- lap-sharing payloads (sharelink.py)
-from gt7telem import labels as _labels  # noqa: E402
-from gt7telem import sharelink  # noqa: E402
+from gt7telem.look import labels as _labels  # noqa: E402
+from gt7telem.online import sharelink  # noqa: E402
 
 _SHARE_CODES = {_labels.SHARE_INCOMPLETE: "incomplete", _labels.SHARE_NO_SAMPLES: "samples", _labels.SHARE_BAD_TIME: "time"}
 

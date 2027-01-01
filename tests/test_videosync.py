@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 from _fixtures import full_lap_data
 
-from gt7telem import videosync as vs
+from gt7telem.analysis import videosync as vs
 
 
 def lap_df():
@@ -168,8 +168,8 @@ def test_registry_cli_and_front_ends_offer_it():
     from gt7telem import cli
     from gt7telem.core import registry
     assert ("video", registry.VIDEO_EXPORT_LABEL) in registry.LAP_ACTIONS
-    src = Path(vs.__file__).parent
-    assert "registry.VIDEO_EXPORT_LABEL" in (src / "lap_analyst.py").read_text(encoding="utf-8")
+    src = Path(vs.__file__).parents[1]
+    assert "registry.VIDEO_EXPORT_LABEL" in (src / "windows" / "lap_analyst.py").read_text(encoding="utf-8")
     assert 'kind == "video"' in (src / "tui" / "app.py").read_text(encoding="utf-8")
-    assert "videosync.INSTALL_HINT" in (src / "lap_analyst.py").read_text(encoding="utf-8")      # greyed out with the hint
+    assert "videosync.INSTALL_HINT" in (src / "windows" / "lap_analyst.py").read_text(encoding="utf-8")      # greyed out with the hint
     assert "video" in cli.build_parser().format_help()

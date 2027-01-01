@@ -200,7 +200,7 @@ def test_mono_font_per_platform():
 
 # ── notify: alert sound per platform ──────────────────────────────────────────
 def test_sound_command_per_platform():
-    from gt7telem import notify
+    from gt7telem.sound import notify
     have = {"afplay", "paplay", "aplay"}
     which = lambda name: f"/usr/bin/{name}" if name in have else None  # noqa: E731
     assert notify._sound_command("win32", which) is None
@@ -219,7 +219,7 @@ def test_sound_command_per_platform():
 
 
 def test_beep_falls_back_to_the_tk_bell(monkeypatch):
-    from gt7telem import notify
+    from gt7telem.sound import notify
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(notify, "_sound_command", lambda platform: None)
     rang = []
@@ -228,7 +228,7 @@ def test_beep_falls_back_to_the_tk_bell(monkeypatch):
 
 
 def test_beep_plays_the_platform_command_and_never_raises(monkeypatch):
-    from gt7telem import notify
+    from gt7telem.sound import notify
     monkeypatch.setattr(sys, "platform", "darwin")
     started = []
     monkeypatch.setattr(notify, "_spawn", lambda cmd: started.append(cmd))
@@ -240,7 +240,7 @@ def test_beep_plays_the_platform_command_and_never_raises(monkeypatch):
 
 
 def test_spawn_restores_the_original_library_path_in_a_frozen_build(monkeypatch):
-    from gt7telem import notify
+    from gt7telem.sound import notify
     seen = {}
     monkeypatch.setattr(notify.subprocess, "Popen", lambda cmd, **kw: seen.update(cmd=cmd, env=kw["env"]))
     monkeypatch.setattr(sys, "frozen", True, raising=False)

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from gt7telem import theme
+from gt7telem.look import theme
 
 ROOT = Path(__file__).resolve().parents[1]
 CSS = ROOT.parent / "gt7telemwebsite" / "assets" / "styles.css"
@@ -49,20 +49,22 @@ def test_android_dashboard_palette_matches_theme_py():
     vals = {k: "#" + v.lower() for k, v in re.findall(r"val (\w+) = c\(0x([0-9a-fA-F]{6})\)", block)}
     expected = {
         "bg": theme.BG, "pnl": theme.BG1, "hdr": theme.BG2, "tile": theme.BG3, "trough": theme.BG3, "map": theme.CBG,
-        "frame": theme.LINE2, "acc": theme.RED_2, "red": theme.RED_2, "hi": theme.TEAL_2, "log": theme.TEAL_2,
+        "frame": theme.LINE2, "red": theme.RED_2, "hi": theme.TEAL_2, "log": theme.TEAL_2,
         "cold": theme.TEAL, "good": theme.GREEN, "amb": theme.GOLD, "fg": theme.TXT, "dim": theme.DIM,
     }
     wrong = {k: (vals.get(k), v) for k, v in expected.items() if vals.get(k) != v.lower()}
+    assert "val acc get() = Color(Accent.light)" in block       # the picked colour: test_android_same_app checks all eight
     assert not wrong, f"Android Theme.kt dashboard palette differs from theme.py: {wrong}"
 
 
 def test_android_dark_analyst_palette_matches_theme_py():
     kt = ANDROID_THEME.read_text(encoding="utf-8")
-    dark = re.search(r"val Dark = AP\((.*?)\)\n", kt, re.S).group(1)
+    dark = re.search(r"val Dark get\(\) = AP\((.*?)\)\n", kt, re.S).group(1)
     got = ["#" + h.lower() for h in re.findall(r"c\(0x([0-9a-fA-F]{6})\)", dark)]
-    # AP(bg, pnl, pnl2, dim2, acc, cyn, grn, yel, org, prp, fg, dim, blue)
-    want = [theme.BG, theme.BG1, theme.BG2, theme.BG3, theme.RED_2, theme.TEAL_2, theme.GREEN, theme.GOLD, theme.RED,
-            theme.MID, theme.TXT, theme.DIM, theme.BLUE_LINK]
+    # AP(bg, pnl, pnl2, dim2, acc (the picked colour), cyn, grn, yel, org, prp, fg, dim, bad, blue)
+    want = [theme.BG, theme.BG1, theme.BG2, theme.BG3, theme.TEAL_2, theme.GREEN, theme.GOLD, theme.RED,
+            theme.MID, theme.TXT, theme.DIM, theme.RED_2, theme.BLUE_LINK]
+    assert "Color(Accent.light)" in dark
     assert got == [w.lower() for w in want]
 
 

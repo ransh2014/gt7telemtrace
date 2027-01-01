@@ -5,10 +5,10 @@ import app.trace.AP
 import app.trace.telemetry.*
 import kotlin.math.*
 
-/** The 20 chart groups of the Lap Analyst, in the PC order. */
+/** The 21 chart groups of the Lap Analyst, in the PC order. */
 object LapCharts {
     val GROUPS = listOf("Inputs", "Engine", "Tyres", "Dynamics", "Maps", "G-Force", "Fuel", "Braking", "Sectors", "Traction",
-        "Tele Diff", "Ratings", "Heat Maps", "Timeline", "Extended", "Consensus", "Style", "Corners", "Theoretical", "Dyno & Tune")
+        "Tele Diff", "Ratings", "Heat Maps", "Timeline", "Extended", "Consensus", "Style", "Corners", "Theoretical", "Lap Spread", "Dyno & Tune")
 
     class Input(
         val a: AP, val df: Frame, val dfb: Frame?, val extra: List<Extra> = emptyList(),
@@ -38,6 +38,7 @@ object LapCharts {
             "Style" -> c.style()
             "Corners" -> c.corners()
             "Theoretical" -> c.theoretical(i.pool)
+            "Lap Spread" -> c.lapSpread(i.pool)
             "Dyno & Tune" -> c.dyno(i.dyno)
             else -> Fig(listOf(c.msg("Unknown chart group")), 1)
         }
@@ -243,5 +244,28 @@ fun Ctx.theoretical(pool: List<Pair<String, Frame>>?): Fig {
         for (z in zones.take(3)) lines.add("  ${fixed(z.start, 0).padStart(5)}-${fixed(z.end, 0).padEnd(5)} m   +${fixed(z.loss, 3)} s   (${r.labels[z.donor].take(22)} is quicker)")
     } else lines.add("Your best lap is already the quickest everywhere.")
     p.add(TextP("Theoretical best lap", lines, FG, bg = false, size = 8f))
+    return fig(p, 2)
+}
+
+/** Your median lap and how much your laps differ from each other along the track. Needs three laps. */
+fun Ctx.lapSpread(pool: List<Pair<String, Frame>>?): Fig {
+    val laps = pool ?: (listOf("Lap A" to df) + (dfb?.let { listOf("Lap B" to it) } ?: emptyList()))
+    val r = Theoretical.lapSpread(laps)
+        ?: return fig(listOf(TextP(null, listOf("Needs at least three complete laps of this car on this track.",
+            "Drive more laps in the Live Dashboard, or add overlay laps."), DIM, bg = true, size = 10f, center = true, aspect = 0.8f)), 1)
+    val none = DoubleArray(r.pos.size)
+    val a = Np.cummax(Np.nanToNum(df["track_position"]))
+    val p = ArrayList<Panel>()
+    p.add(ax("Median lap and spread (speed)", "km/h", layers = listOf(FillL(r.pos, r.lo, r.hi, ACC, 0.22f), LineL(r.pos, r.med, ACC, 1.6f, label = "Median lap"),
+        LineL(DoubleArray(a.size) { a[it] - a[0] }, df["speed_kmh"], YLW, 1f, 0.9f, label = "Lap A")), legend = true))
+    p.add(ax("Speed variance along the lap (std dev)", "km/h", layers = listOf(FillL(r.pos, r.speedStd, none, ORG, 0.3f), LineL(r.pos, r.speedStd, ORG, 1.3f))))
+    val brake = DoubleArray(r.brakeStd.size) { r.brakeStd[it] * 100 }
+    p.add(ax("Brake pressure variance (std dev)", "%", layers = listOf(FillL(r.pos, brake, none, ACC, 0.3f), LineL(r.pos, brake, ACC, 1.3f))))
+    val lines = arrayListOf("Laps used       ${r.labels.size}", "Typical spread  ${fixed(Np.mean(r.speedStd), 1)} km/h (average std dev)")
+    if (r.skipped > 0) lines.add("Left out        ${r.skipped} (incomplete or a different length)")
+    lines.add("")
+    lines.add("Least consistent at:")
+    for (z in r.zones.take(3)) lines.add("  ${fixed(z.start, 0).padStart(5)}-${fixed(z.end, 0).padEnd(5)} m   +/-${fixed(z.std, 1)} km/h")
+    p.add(TextP("Lap spread", lines, FG, bg = false, size = 8f))
     return fig(p, 2)
 }

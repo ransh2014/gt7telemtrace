@@ -2,8 +2,8 @@
 lap saves, same state changes out. Both call core.recorder.lap_step; this feeds one stream through both entry points."""
 import types
 
-from gt7telem import dashboard
 from gt7telem.core import recorder as rc
+from gt7telem.windows import dashboard
 
 
 def stream():

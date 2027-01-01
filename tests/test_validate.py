@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from gt7telem import validate
+from gt7telem.analysis import validate
 
 
 def _lap(n=600, length=3000.0):

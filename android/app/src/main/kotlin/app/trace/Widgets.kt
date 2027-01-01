@@ -19,7 +19,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import app.trace.telemetry.LapBook
 import app.trace.telemetry.LapIndex
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun TBtn(a: AP, text: String, modifier: Modifier = Modifier, on: Boolean = false, color: Color = a.fg, onClick: () -> Unit) {
@@ -50,11 +54,16 @@ fun Field(a: AP, value: String, hint: String, modifier: Modifier = Modifier, onC
 
 /** Saved-lap search dialog: car / track / date filters over the lap index (newest first). */
 @Composable
-fun LapPicker(a: AP, rows: List<LapIndex.Row>, title: String, onPick: (LapIndex.Row) -> Unit, onDismiss: () -> Unit) {
+fun LapPicker(a: AP, ctl: LapController, title: String, onPick: (LapIndex.Row) -> Unit, onDismiss: () -> Unit) {
     var car by remember { mutableStateOf("") }
     var track by remember { mutableStateOf("") }
     var date by remember { mutableStateOf("") }
-    val shown = remember(rows, car, track, date) { LapIndex.filter(rows, car, track, date) }
+    var only by remember { mutableStateOf(false) }
+    var gone by remember { mutableStateOf<java.io.File?>(null) }
+    var note by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val rows = ctl.rows
+    val shown = remember(rows, car, track, date, only, ctl.stars) { LapIndex.filter(rows, car, track, date).filter { !only || LapBook.id(it) in ctl.stars } }
     Dialog(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).background(a.bg).border(1.dp, a.dim2).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Lbl(a, title, a.cyn, 13, true)
@@ -63,12 +72,30 @@ fun LapPicker(a: AP, rows: List<LapIndex.Row>, title: String, onPick: (LapIndex.
                 Field(a, track, "track", Modifier.weight(1f)) { track = it }
                 Field(a, date, "date", Modifier.weight(0.7f)) { date = it }
             }
-            Lbl(a, "${shown.size} laps", a.dim, 11)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Lbl(a, "${shown.size} laps", a.dim, 11, modifier = Modifier.weight(1f))
+                TBtn(a, "\u2605 only", on = only, color = a.yel) { only = !only }
+            }
+            if (note.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Lbl(a, note, a.prp, 12, modifier = Modifier.weight(1f))
+                gone?.let { slot -> TBtn(a, "UNDO", color = a.cyn) { scope.launch { note = withContext(Dispatchers.IO) { try { ctl.book.restore(slot); "It's back." } catch (e: Exception) { e.message ?: "Couldn't put it back." } }; gone = null; ctl.refresh() } } }
+            }
             LazyColumn(Modifier.weight(1f, fill = false)) {
                 items(shown) { r ->
-                    Column(Modifier.fillMaxWidth().clickable { onPick(r) }.padding(vertical = 7.dp)) {
-                        Lbl(a, "${r.date} | ${r.lapTime}", a.yel, 12, true)
-                        Lbl(a, "${r.car} | ${r.track}", a.fg, 11)
+                    val id = LapBook.id(r)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).clickable { onPick(r) }.padding(vertical = 7.dp)) {
+                            Lbl(a, "${r.date} | ${r.lapTime}", a.yel, 12, true)
+                            Lbl(a, "${r.car} | ${r.track}", a.fg, 11)
+                        }
+                        Text(if (id in ctl.stars) "\u2605" else "\u2606", Modifier.clickable { scope.launch { ctl.star(id) } }.padding(12.dp, 8.dp), color = a.yel, fontSize = 20.sp)
+                        Text("\u2715", Modifier.clickable {
+                            scope.launch {
+                                withContext(Dispatchers.IO) { try { ctl.book.delete(r.path) to "Deleted. It waits ${LapBook.KEEP_DAYS} days in Deleted laps." } catch (e: Exception) { null to (e.message ?: "Couldn't delete it.") } }
+                                    .let { gone = it.first; note = it.second }
+                                ctl.refresh()
+                            }
+                        }.padding(12.dp, 8.dp), color = a.acc, fontSize = 18.sp)
                     }
                     Box(Modifier.fillMaxWidth().height(1.dp).background(a.dim2))
                 }

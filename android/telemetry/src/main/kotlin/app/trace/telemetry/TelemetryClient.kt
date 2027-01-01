@@ -6,12 +6,21 @@ import java.net.InetAddress
 import java.net.SocketTimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 
+/** Counts high beam flashes on every packet: the Dashboard looks a few times a second and would miss quick ones. */
+class BeamCounter {
+    private var on = false
+    private var count = 0
+    fun feed(now: Boolean): Int { if (now && !on) count++; on = now; return count }
+}
+
 /** Heartbeat sender + receiver. Port of udp._heartbeat_thread / _udp_thread. */
 class TelemetryClient(ip: String = "192.168.1.1", private val onPacket: ((Packet) -> Unit)? = null) {
     @Volatile var ip: String = ip
     val decoder = PacketDecoder()
+    val forwarder = Forwarder()
     @Volatile var latest: Packet = emptyMap(); private set
     @Volatile private var lastGoodMs = 0L
+    private val beams = BeamCounter()
     @Volatile var bindError: String? = null; private set
     @Volatile var lastHeartbeatError: String? = null; private set
     val heartbeatsSent = AtomicInteger(); val heartbeatErrors = AtomicInteger()
@@ -26,6 +35,23 @@ class TelemetryClient(ip: String = "192.168.1.1", private val onPacket: ((Packet
         running = true
         Thread({ heartbeat() }, "trace-heartbeat").apply { isDaemon = true }.start()
         Thread({ receive() }, "trace-recv").apply { isDaemon = true }.start()
+    }
+
+    /** The demo: these looks instead of a console, [hz] a second, until stop(). */
+    fun play(packets: Sequence<Packet>, hz: Int = 30) {
+        if (running) return
+        running = true
+        Thread({
+            var due = System.nanoTime()
+            for (p in packets) {
+                if (!running) break
+                latest = p; lastGoodMs = System.nanoTime() / 1_000_000
+                try { onPacket?.invoke(p) } catch (_: Exception) {}
+                due += 1_000_000_000L / hz
+                val wait = (due - System.nanoTime()) / 1_000_000
+                if (wait > 0) Thread.sleep(wait) else due = System.nanoTime()
+            }
+        }, "trace-demo").apply { isDaemon = true }.start()
     }
 
     fun stop() { running = false }
@@ -59,11 +85,12 @@ class TelemetryClient(ip: String = "192.168.1.1", private val onPacket: ((Packet
                 if (expected != null && dp.address.hostAddress != expected) { unexpectedSource.incrementAndGet(); continue }
                 packetsReceived.incrementAndGet()
                 val raw = dp.data.copyOf(dp.length)
+                forwarder.send(raw)
                 val dec = decoder.decrypt(raw)
                 if (dec == null) { decryptFailures.incrementAndGet(); continue }
                 val p = decoder.parse(dec)
                 if (p == null) { parseFailures.incrementAndGet(); continue }
-                latest = p
+                latest = p + ("high_beam_count" to beams.feed(p["high_beams"] == true))
                 lastGoodMs = System.nanoTime() / 1_000_000
                 onPacket?.invoke(p)
             } catch (_: SocketTimeoutException) {

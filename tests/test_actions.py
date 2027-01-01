@@ -10,8 +10,9 @@ warnings.filterwarnings("ignore")
 
 from textual.widgets import DataTable, Select, Switch, TextArea  # noqa: E402
 
-from gt7telem import labels, lap_charts, race_charts  # noqa: E402
+from gt7telem.analysis import lap_charts, race_charts  # noqa: E402
 from gt7telem.core import actions, registry  # noqa: E402
+from gt7telem.look import labels  # noqa: E402
 from gt7telem.tui import app as tui  # noqa: E402
 
 
@@ -26,7 +27,7 @@ def laps(tmp_path, monkeypatch):
     monkeypatch.setattr(tui.udp, "get_snapshot", lambda: {})
     monkeypatch.setattr(tui.udp, "is_connected", lambda: False)
     monkeypatch.setattr(tui.config, "save", lambda **kw: True)
-    monkeypatch.setattr("gt7telem.trackdetect.fetch_shared", lambda *a, **k: None)
+    monkeypatch.setattr("gt7telem.data.trackdetect.fetch_shared", lambda *a, **k: None)
     monkeypatch.setattr(actions.dyno, "_weights_path", lambda: tmp_path / "w.json")
     return tmp_path
 
@@ -163,8 +164,8 @@ def test_terminal_race_screen_actions(laps):
 
 
 def test_action_labels_exist_in_both_front_ends():
-    lap_src = open(lap_charts.__file__.replace("lap_charts", "lap_analyst"), encoding="utf-8").read()
-    race_src = open(race_charts.__file__.replace("race_charts", "race_analyst"), encoding="utf-8").read()
+    lap_src = open(lap_charts.__file__.replace("analysis", "windows").replace("lap_charts", "lap_analyst"), encoding="utf-8").read()
+    race_src = open(race_charts.__file__.replace("analysis", "windows").replace("race_charts", "race_analyst"), encoding="utf-8").read()
     for attr in ("EXPORT_CSV", "EXPORT_CHART_HTML", "EXPORT_LAP_CARD", "BACKUP_ALL_LAPS", "FIND_DUPLICATE_LAPS",
                  "SUBMIT_TO_LEADERBOARD", "LOAD_COMMUNITY_LINE", "ADD_OVERLAY_LAP"):
         assert f"L.{attr}" in lap_src, f"the Tk Lap Analyst no longer has {attr}"
@@ -172,3 +173,42 @@ def test_action_labels_exist_in_both_front_ends():
     for attr in ("EXPORT_CSV", "EXPORT_CHART_HTML", "EXPORT_RACE_CARD"):
         assert f"L.{attr}" in race_src
         assert getattr(labels, attr) in [lbl for _k, lbl in registry.RACE_ACTIONS]
+
+
+# ── reference-lap import ──────────────────────────────────────────────────────────────────────────────────────────
+def _lap_file(tmp_path, name="friend.json", **over):
+    import json
+    samples = [{"track_position": float(i * 10), "t": i * 0.5, "speed_kmh": 150.0} for i in range(40)]
+    d = {"recorded_at": "20261201_120000", "track": "Spa", "car": "Mazda_MX5", "lap_time_s": 140.123,
+         "physics_era": __import__("gt7telem.online.leaderboard", fromlist=["x"]).PHYSICS_ERA, "samples": samples}
+    d.update(over)
+    p = tmp_path / name
+    p.write_text(json.dumps(d), encoding="utf-8")
+    return p
+
+
+def test_import_reference_writes_the_reference_and_keeps_the_old_one(tmp_path):
+    from gt7telem.core import actions
+    from gt7telem.core import recorder as rec
+    laps = tmp_path / "laps"
+    ok, msg = actions.import_reference(_lap_file(tmp_path), laps)
+    assert ok and "140.123" in msg
+    dest = rec.reference_path(laps, "spa", "mazda_mx5")
+    assert dest.exists()
+    ok, _ = actions.import_reference(_lap_file(tmp_path, "pro.json", lap_time_s=130.0), laps)
+    assert ok and dest.with_name("reference_mazda_mx5.previous.json").exists()
+    import json
+    assert json.loads(dest.read_text())["lap_time_s"] == 130.0
+    assert actions.import_reference(_lap_file(tmp_path, "z.json"), laps, replace=False)[0] is False
+
+
+def test_import_reference_refuses_bad_laps(tmp_path):
+    from gt7telem.core import actions
+    laps = tmp_path / "laps"
+    assert not actions.import_reference(tmp_path / "missing.json", laps)[0]
+    assert "incomplete" in actions.import_reference(_lap_file(tmp_path, incomplete=True), laps)[1]
+    assert "physics" in actions.import_reference(_lap_file(tmp_path, "old.json", physics_era="old-era"), laps)[1]
+    assert "samples" in actions.import_reference(_lap_file(tmp_path, "short.json", samples=[{"x": 1}]), laps)[1]
+    assert "track and car" in actions.import_reference(_lap_file(tmp_path, "n.json", track="", car=""), laps)[1]
+    ok, _ = actions.import_reference(_lap_file(tmp_path, "n.json", track="", car=""), laps, track="Monza", car="BMW M3")
+    assert ok

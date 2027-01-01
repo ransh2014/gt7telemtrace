@@ -3,7 +3,111 @@
 All notable changes to TRACE are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [2.0.0] - 2027-01-01
+**Your own race engineer, and lap reviews you can read in seconds.** Includes 1.7.0, which was finished but never published. PC and Android get the same features.
+
+### Race Engineer
+- **Strategy planner.** The top three strategies from your recorded races, with win probability and a lap-time chart. It counts the time lost on cold tyres after a stop, measured from your own out-laps. Also `gt7telem-tools strategy`.
+- **Live engineer.** Box calls, fuel saving, pace against the plan, replanning, a target lap time for each stint, chattiness levels and a debrief that prices off-plan stops, fuel saving and mistakes and names one thing to fix. Desktop, terminal, headless, web dashboard and Android.
+- **Ask it things** with buttons, keys, a controller or push-to-talk: fuel, laps, last and best lap, position, tyre temperatures, pace, "what if I box now", "can I stretch one / two / three laps", "can I stay out" and "what should I practise".
+- **Ask with your high beams.** 2 to 5 flashes, and you choose what each does. Five says you're boxing this lap, and the engineer answers with the fuel to put in. Four says new tyres are on, for when TRACE misses it.
+- **Sees new tyres by itself.** A new set is the same temperature on all four, so TRACE knows they went on while you stand in the box, starts their age from zero and learns how long the change takes.
+- **It learns your pit stops.** Pit loss, refuel rate, tyre change and limiter speed are timed and remembered per track (switch: LEARN MY PIT STOPS).
+- **Pit box helper and push mode.** Says go when the fuel is in, warns about cold tyres, and tells you near the end when there is fuel to spare.
+- **Long races.** Hourly updates and a break reminder every two hours.
+- **Knows a stop when it sees one.** It notices you in the pit box in about two seconds, also after a short pit lane such as Gilles-Villeneuve, and says how much fuel to put in when you need more. When GT7 puts you back on the track, that counts as a mistake and not as a pit stop. Fuel and tyre alerts end at the flag.
+
+### Coaching while you drive
+- Corner trainer, target time and qualifying mode.
+- A spoken lap delta, and a tip just before the corner that keeps costing you.
+- What spins, lock-ups and going off cost you, and about how many good laps the tyres have left (an estimate from your pace).
+- Places gained and lost, and what the pit stops cost you. Races that send only your grid slot need tapping in with PLACE +1 / PLACE -1.
+- **Mood engineer.** When mistakes pile up, laps vary wildly or you keep restarting, it says one calm thing and holds its driving tips for two laps, then suggests a break if it carries on.
+
+### Setup Lab
+- One tuning change at a time: it finds what the car does wrong, suggests a change, then compares your laps before and after and says keep it or put it back.
+- Changes are relative and made by hand, because GT7 doesn't send the car's settings.
+
+### Garage
+- A page for every car you've driven, with kilometres, best laps, your own photo and a card to share.
+- **Car finder**: your quickest car at each track, and cars worth trying there.
+
+### Reviews
+- The Lap and Race Analyst open on a review in plain words: what cost you time, what went well and one thing to do next. All the graphs are still there under FULL DATA.
+- Click a corner to watch it in slow motion against your best, have the review read out, or save it as a picture.
+- **Real corner numbers and names.** TRACE used to count the corners it found in your lap, so its "turn 11" could be GT7's turn 13. On 94 layouts it now uses the real numbers, in the reviews, the Corners charts, the coach and the race engineer, and says "the hairpin", "Parabolica" or "Bergwerk" where a corner has a name. Esses count as separate corners. Other layouts are counted as before.
+- **See the road.** The Replay map and the slow motion corner view draw the track's edges on 119 layouts, and a review tells you when you were wider at the slowest point than on your best lap.
+- **Record a GT7 replay** (**MORE** on the Dashboard): play the fastest replay on a time trial board and load it as lap B to see where that driver is quicker. Replays get their own folder and never count as your laps, bests or leaderboard times.
+- **REVIEW LAST LAP** on the Dashboard, a **Progress** page on the launcher, and your perfect lap.
+
+### Paddock
+A new window on the menu.
+- **Track cheat sheets**: one page for each track and car, with the gear, the braking point and the slowest speed for every corner, taken from your own best lap. Save it as a PDF or a picture and print it.
+- **Challenges**: save a lap as a small file and send it to a friend. They open it in TRACE and chase it with the live DELTA. Nothing is uploaded.
+- **Chase a lap**: race a recorded GT7 replay or a friend's lap live. After each lap TRACE says how far off you were, or that you beat it.
+- **Last week**: laps, kilometres and the bests you beat. The menu shows it in one line every Monday.
+- **Hall of shame**: spins, crashes and trips to the grass, and your most cursed corner.
+- **Money**: type what a race pays once, and see which of your races earns the most an hour. GT7 doesn't send credits, so TRACE only knows what you type.
+- **Your own colour**: eight to pick from. Warnings stay red.
+
+And outside the Paddock:
+- **Try the demo** on the menu: two real laps played through the Dashboard or opened in the Lap Analyst, with no console. Your own laps and settings aren't touched.
+- **Commentator** (**MORE** on the Dashboard): calls a replay out loud like a TV race.
+- **Race poster**: a tall picture of a race, from the Race Analyst.
+
+### Make it yours
+- **One look everywhere.** Pop-ups, lists, tabs, sliders and drop-downs now match the rest of TRACE, and the windows opened from the menu lost their plain Windows scrollbars.
+- **Lighter Dashboard on Windows.** The track map no longer redraws the whole line ten times a second, which made scrolling lag while GT7 was live. In our test the Dashboard went from about half a processor core to about a tenth. The map also no longer draws straight lines across the track after a restart.
+- **A cleaner Dashboard.** The race engineer is one slim strip. **ASK / MORE** opens a window with every button, and a tick there puts them all back on the Dashboard.
+- **ENGINEER SETUP**: standard, chill, hype and strict personalities, your own lines, a voice picker with speed and volume, a flash tester and a switch for every extra.
+- **RACE SCREEN**: next stop, fuel, delta, laps left and the last call in very large type.
+- **MORE** on the Dashboard: **mph and °F** (also on the charts and in what the coach says), a **shift beep** at GT7's shift light or at your own rpm for each car, a **new best lap sound** (a cheer or your own file), and a **goal for today** with a progress bar. Nothing makes a noise until you switch it on.
+- **Star** a lap, open one of your last 10 **recent laps** with one click, and **delete** a lap with 30 days to change your mind. Deleting your best lap hands the best time and the reference to the next best one.
+- **Drop** a lap or race file onto an analyst to open it, keep the race screen **on top** of other windows (both not on Android), and take a clean **Screenshot** without your console's address.
+- The menu shows your **days in a row** and what you drove **on this day**.
+- **Driver** page on the launcher with levels and 12 badges, counted from your saved laps.
+
+### Optimised
+- **Long races take about a tenth of the memory.** Holding an hour's race at 30 samples a second went from about 340 MB in 1.6.2 to 34 MB on Windows. Windows, macOS, Linux and Android. The saved files are the same.
+- **Android could lose a long race.** With an hour recorded, the app could run out of memory while saving it. It now writes the file as it goes, and saves on a thread of its own, so the start of the next lap is no longer skipped while the last one is written.
+- **TRACE opens faster and lighter.** The menu and the Dashboard load the chart libraries only when something needs them, and a race opened in the Race Analyst holds less than half the memory it did.
+- **The source is in folders.** 80 files that sat in one place are now sorted by what they do (`windows`, `analysis`, `laps`, `web`...). Nothing changes when you use TRACE. Your own scripts keep working too: `import gt7telem.udp` still gives you the same module, now at `gt7telem.core.udp`.
+
+### Mac and Linux
+- The race engineer's **voice picker, speed and volume** now work with macOS `say` and with `spd-say` or `espeak` on Linux. They only worked on Windows before.
+- Its **keys** work on macOS and Linux too, and on Linux so does a **controller** plugged into the computer.
+- Still Windows only on a computer: asking by voice (`TALK`). macOS and Linux have no offline speech recogniser TRACE can use. On a Mac, controller buttons aren't read.
+
+### Everything else
+- **Timed races.** GT7 doesn't send how long a timed race is, so TRACE asks: 30 minutes, 60 minutes, or your own from 1 minute to 24 hours. Then it starts recording at the start, saves at the flag, and the race engineer plans with the same length. Very long races are recorded with fewer samples a second so all of it fits.
+- **Session Summary counts fuel right** after a pit stop or a restart. It used to compare the first and the last reading, so a refuel could show less than zero.
+- **Knows the track by itself, sooner.** A whole lap's shape is now enough to tell the layout and its direction, with no internet and nothing learned first. It goes on top of the list when you save a lap with no track picked. While you drive it follows the road you drive and crosses out every layout that doesn't fit, so it fills in the TRACK box by itself, usually within a fifth of a lap, and replaces last race's track when you go somewhere else.
+- **The Python source download sets itself up.** `python launcher.py` lists the libraries that are missing and asks before it installs them. They go into a `packages` folder inside the download, so your own Python is not touched. `pip install -r requirements.txt` still works.
+- **Backup to your own cloud.** Backup Laps lets you pick the folder (on a PC, OneDrive, Google Drive and Dropbox are found for you; on Android you pick it in the file picker), back up by itself, and put a backup back without overwriting anything. Also `gt7telem-tools backup` / `restore`. TRACE uploads nothing itself.
+- **Lap Spread** chart group: median line, 10-90% speed band and the least consistent zones across 3+ laps. Timeline gains a chassis-events strip (lock-ups, wheelspin, bottoming, kerbs).
+- **Fuel save advice** (percentage to burn less) on the Dashboard and web dashboard.
+- **Voice personas** (`VOICE_PERSONA`) for the spoken alerts, and an **OBS overlay builder** (`/overlay/builder`) with more widgets, zoom and optional spoken coach lines.
+- **Packet forwarding** (`FORWARD_TO`), **`gt7telem-serve`** headless mode, Dockerfile and compose file, and an ESP32 example in `docs/esp32-dash/`.
+- **Reference lap import** (`gt7telem-tools reference`).
+
+### Android catches up
+- Everything above, plus older tools the phone never had: **track auto-detect**, **Export to MoTeC (.ld)**, the chassis-events strip, alert voices, packet forwarding, the OBS overlay builder and *Use as the reference lap*.
+- Still PC only: the terminal edition, headless mode, the command line tools and the video overlay export (it needs ffmpeg). The voice picker uses each device's own voices.
+- It asks for the microphone, for push-to-talk only.
+
+### Not verified
+- Recording a replay was tried once on a PS4, with one of our own laps. Someone else's replay from a leaderboard has not been tried yet. The corner numbers and road edges come from other players' surveys and were checked for order and position, not driven.
+- On a real console (PS4) so far: connecting, the high beam light, AUTO LAP, saving a lap, and recognising the track. The race engineer has done a 15-lap race with one stop, a 60-minute race with two stops and a short race. The high beam light works; controller buttons and the microphone have not been tried in a real race.
+- The Android code compiles and its maths, wording and race calls are checked against the PC version, and an earlier build was opened on an online test phone, but it has not been connected to a console. The Paddock, the demo, the commentator tick and the "Track changed" bar have not been seen on any phone.
+- The track finder that follows the road was checked with recorded laps and races, not live. The same goes for the faster pit stop detection and spotting a reset to the track.
+- Seeing new tyres was checked with the two stops of one race at Spa (racing tyres, PS4).
+- Timed races: the last 48 minutes of a 60-minute race at Spa were recorded on a PS4 and played through this version, which finds the flag and both stops. Starting and ending one by itself has not been seen live.
+- The new keys and voice settings on macOS have only been checked against a stand-in, not on a Mac. The Linux ones were run on Linux. The Android memory figures come from running its recorder on a PC.
+- The shift beep and the cheer have not been heard with a real console, and dropping a file has been checked in code, not with a real mouse.
+- The Docker image, OBS speech output, the headless service against a console and the ESP32 sketch were not run.
+
+## [1.7.0] - never released
+Finished on 2026-12-23 and folded into 2.0.0 above.
 
 ## [1.6.2] - 2026-12-13
 **The new cars and tracks of GT7 update 1.73.** Data only; no code changes.

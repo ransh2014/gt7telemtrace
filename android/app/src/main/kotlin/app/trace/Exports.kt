@@ -8,11 +8,10 @@ import androidx.core.content.res.ResourcesCompat
 import app.trace.charts.Fig
 import app.trace.charts.RTheme
 import app.trace.charts.renderFigBitmap
+import app.trace.telemetry.Backups
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.OutputStream
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 
 object Exports {
     /** Chart HTML export: the figure rendered to PNG, embedded base64 in a minimal dark page (as the PC apps do). Must run off the main thread. */
@@ -32,19 +31,8 @@ object Exports {
             "<body><h1>$esc</h1><img alt=\"$esc\" src=\"data:image/png;base64,$b64\"></body></html>"
     }
 
-    /** config.backup_laps: zip the laps folder (relative paths, skipping the backups folder). Returns the file count; 0 = nothing to back up. */
-    fun backupLaps(folder: File, out: OutputStream): Int {
-        val files = if (folder.isDirectory) folder.walkTopDown().filter { it.isFile && !it.relativeTo(folder).path.startsWith("backups") }.toList() else emptyList()
-        if (files.isEmpty()) return 0
-        ZipOutputStream(out).use { z ->
-            for (f in files) {
-                z.putNextEntry(ZipEntry(f.relativeTo(folder).path.replace(File.separatorChar, '/')))
-                f.inputStream().use { it.copyTo(z) }
-                z.closeEntry()
-            }
-        }
-        return files.size
-    }
+    /** config.backup_laps: zip the laps folder. Returns the file count; 0 = nothing to back up. */
+    fun backupLaps(folder: File, out: OutputStream): Int = Backups.write(folder, out)
 
     fun hasLaps(folder: File): Boolean = folder.isDirectory && folder.walkTopDown().any { it.isFile && !it.relativeTo(folder).path.startsWith("backups") }
 }

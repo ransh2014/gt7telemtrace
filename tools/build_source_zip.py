@@ -19,7 +19,7 @@ You only need to run it yourself to test a change to the zip's contents.
 
 Layout produced (matches what setup.html and totalfiles.html describe):
 
-    launcher.py        thin top-level wrapper -> gt7telem.launcher:main
+    launcher.py        asks to install missing libraries, then runs gt7telem.launcher:main
     README.txt         setup instructions (tools/source_readme.txt)
     requirements.txt   generated from pyproject.toml's [project] dependencies
     gt7telem/...       the package itself, minus caches and local settings

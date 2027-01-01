@@ -32,7 +32,7 @@ fun CreateAccountDialog(a: AP, initial: String, onDone: (String) -> Unit, onDism
             Lbl(a, "Create a free account to submit laps", a.yel, 13, true)
             Lbl(a, "Just a display name -- no email or password needed.", a.dim, 11)
             Field(a, name, "display name", Modifier.fillMaxWidth()) { name = it }
-            if (status.isNotEmpty()) Lbl(a, status, if (bad) a.acc else a.dim, 11)
+            if (status.isNotEmpty()) Lbl(a, status, if (bad) a.bad else a.dim, 11)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 TBtn(a, if (busy) "Creating…" else "Create Account", Modifier.weight(1f), on = !busy) {
                     if (busy) return@TBtn

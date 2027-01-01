@@ -4,16 +4,17 @@ Writes lapA.json lapB.json lapC.json ghost.json race.json and golden3.json."""
 import json, math, sys, types
 from unittest.mock import MagicMock
 for m in ["tkinter", "tkinter.filedialog", "tkinter.messagebox", "tkinter.simpledialog", "tkinter.ttk",
-          "matplotlib.backends.backend_tkagg", "gt7telem.auth"]:
+          "matplotlib.backends.backend_tkagg", "gt7telem.online.auth"]:
     sys.modules[m] = MagicMock()
 import matplotlib
 matplotlib.use = lambda *a, **k: None
 sys.path.insert(0, "src")
-import gt7telem
-gt7telem.auth = sys.modules["gt7telem.auth"]
+import gt7telem.online
+gt7telem.online.auth = sys.modules["gt7telem.online.auth"]
 import numpy as np
 import pandas as pd
-from gt7telem import lap_analyst as la, race_analyst as ra, corners, theoretical, consistency
+from gt7telem.analysis import corners, theoretical, consistency
+from gt7telem.windows import lap_analyst as la, race_analyst as ra
 
 out = sys.argv[1]
 KEYS = json.load(open(sys.argv[2])) if len(sys.argv) > 2 else None
@@ -223,7 +224,7 @@ def style_metrics(d):
         balance = 0.0
     return aggression, balance, len(corner)
 G["style_A"] = style_metrics(dfA); G["style_B"] = style_metrics(dfB)
-G["brake_zones_A"] = arr(la_zones := [float(x) for x in __import__("gt7telem.lap_analyst", fromlist=["x"])._brake_zone_durations(dfA)])
+G["brake_zones_A"] = arr(la_zones := [float(x) for x in __import__("gt7telem.windows.lap_analyst", fromlist=["x"])._brake_zone_durations(dfA)])
 
 def sector_stats(d, N=10):
     segs, times = la.lap_sectors(d, N)

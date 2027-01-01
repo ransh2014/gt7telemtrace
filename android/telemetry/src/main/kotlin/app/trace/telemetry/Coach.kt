@@ -78,6 +78,12 @@ object Coach {
         return tips.sortedByDescending { it.timeS }.take(maxTips)
     }
 
+    /** The same tips with the spoken cue using a corner's own name, where it has one. */
+    fun named(tips: List<Tip>, df: Frame): List<Tip> {
+        val where = TrackShape.layoutOf(df)
+        return tips.map { Tip(it.corner, it.apex, it.brakePos, it.kind, it.text, TrackShape.withNames(it.cue, where), it.timeS, it.estS) }
+    }
+
     fun describe(tips: List<Tip>): String {
         if (tips.isEmpty()) return "Coach: no corner is costing you time against the reference."
         return "Coach:\n" + tips.joinToString("\n") { "  T${it.corner} (+${fixed(it.timeS, 2)}s): ${it.text}" }

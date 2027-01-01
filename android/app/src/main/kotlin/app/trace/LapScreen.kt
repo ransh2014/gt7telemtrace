@@ -25,6 +25,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
@@ -39,24 +42,30 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.*
 
-private enum class LTab(@androidx.annotation.StringRes val title: Int) { SETUP(R.string.lap_a), REPLAY(R.string.tab_replay), CHARTS(R.string.tab_charts) }
+/** Chart tabs that use every saved lap of this car and track. */
+private val POOLED = setOf("Theoretical", "Lap Spread")
+private enum class LTab(@androidx.annotation.StringRes val title: Int) { SETUP(R.string.lap_a), REVIEW(0), REPLAY(R.string.tab_replay), CHARTS(R.string.tab_charts) }
 
 @Composable
-fun LapScreen(ctl: LapController, a: AP, onBack: () -> Unit) {
+fun LapScreen(ctl: LapController, a: AP, onSpeak: (String) -> Unit, onBack: () -> Unit) {
     var tab by remember { mutableStateOf(LTab.SETUP) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { ctl.refresh() }
     Column(Modifier.fillMaxSize().background(a.bg).statusBarsPadding()) {
         ToolHeader(stringResource(R.string.title_lap), a.pnl2, a.acc, a.cyn, a.pnl, a.fg, onBack) { if (ctl.busy) Lbl(a, "loading…", a.dim, 11) }
         Row(Modifier.fillMaxWidth().padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (t in LTab.values()) TBtn(a, stringResource(t.title), Modifier.weight(1f), on = tab == t) { tab = t }
+            for (t in LTab.values()) TBtn(a, if (t == LTab.REVIEW) "Review" else stringResource(t.title), Modifier.weight(1f), on = tab == t) { tab = t }
         }
         ctl.error?.let { e ->
             Row(Modifier.fillMaxWidth().background(a.pnl).clickable { ctl.error = null }.padding(8.dp)) { Lbl(a, e, a.org, 11) }
         }
         Box(Modifier.weight(1f)) {
             when (tab) {
-                LTab.SETUP -> SetupTab(ctl, a, scope) { if (ctl.a != null) tab = LTab.CHARTS }
+                LTab.SETUP -> SetupTab(ctl, a, scope) { if (ctl.a != null) tab = LTab.REVIEW }          // the answer first, every graph one tap away
+                LTab.REVIEW -> ctl.a.let { s ->
+                    if (s == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Lbl(a, "Load Lap A to see its review.", a.dim, 13) }
+                    else LapReviewPane(a, s.lap, s.file, ctl.lapsDir, ctl.b?.lap, { tab = LTab.CHARTS }, onSpeak)
+                }
                 LTab.CHARTS -> ChartsTab(ctl, a)
                 LTab.REPLAY -> ReplayTab(ctl, a)
             }
@@ -93,7 +102,19 @@ private fun SetupTab(ctl: LapController, a: AP, scope: kotlinx.coroutines.Corout
     val saveReplay = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/html")) { u: Uri? ->
         if (u != null) scope.launch(Dispatchers.IO) { ctx.contentResolver.openOutputStream(u)?.use { it.write(html.toByteArray()) } }
     }
+    var ld by remember { mutableStateOf<Motec.Result?>(null) }
+    val saveLd = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { u: Uri? ->
+        val r = ld
+        if (u != null && r != null) scope.launch { backupMsg = withContext(Dispatchers.IO) { try { ctx.contentResolver.openOutputStream(u)!!.use { it.write(r.bytes) }; "Exported ${r.text}" } catch (e: Exception) { "Couldn't save the .ld file: ${e.message}" } } }
+    }
+    var asReference by remember { mutableStateOf(false) }
+    if (asReference) AlertDialog(onDismissRequest = { asReference = false }, containerColor = a.bg,
+        title = { Lbl(a, "Use this lap as the reference?", a.yel, 14, true) },
+        text = { Lbl(a, "The live delta and the coach compare with it until you drive a faster lap here in this car. The old reference is kept next to it.", a.fg, 12) },
+        confirmButton = { TBtn(a, "Use it", on = true) { asReference = false; ctl.a?.let { s -> scope.launch { backupMsg = withContext(Dispatchers.IO) { ReferenceLap.use(s.file, s.meta, ctl.lapsDir) } } } } },
+        dismissButton = { TBtn(a, "Cancel") { asReference = false } })
     var dupGroups by remember { mutableStateOf<List<LapClean.Group>?>(null) }
+    var showDeleted by remember { mutableStateOf(false) }
     var dupMsg by remember { mutableStateOf<String?>(null) }
     var notes by remember(ctl.a) { mutableStateOf((ctl.a?.meta?.get("notes") as? String) ?: "") }
     var notesSaved by remember(ctl.a) { mutableStateOf(false) }
@@ -105,6 +126,7 @@ private fun SetupTab(ctl: LapController, a: AP, scope: kotlinx.coroutines.Corout
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TBtn(a, stringResource(R.string.browse), Modifier.weight(1f), color = a.cyn) { pick = "A" }
                 TBtn(a, "Import", Modifier.weight(1f)) { importA.launch(arrayOf("*/*")) }
+                ctl.a?.let { s -> val id = LapBook.id(s.meta); val on = id in ctl.stars; TBtn(a, if (on) "\u2605" else "\u2606", color = a.yel) { scope.launch { ctl.star(id) } } }
             }
         }
         Card(a, stringResource(R.string.lap_b), accent = a.acc) {
@@ -114,6 +136,9 @@ private fun SetupTab(ctl: LapController, a: AP, scope: kotlinx.coroutines.Corout
                 TBtn(a, "Import", Modifier.weight(1f)) { importB.launch(arrayOf("*/*")) }
                 TBtn(a, "Clear", Modifier.weight(1f)) { ctl.clearB() }
             }
+        }
+        if (ctl.recent.isNotEmpty()) Card(a, "RECENT LAPS", accent = a.cyn) {
+            for (r in ctl.recent) Lbl(a, r.label, a.fg, 12, modifier = Modifier.fillMaxWidth().clickable { scope.launch { ctl.setA(r.path); onLoaded() } }.padding(vertical = 6.dp))
         }
         Card(a, stringResource(R.string.overlay_section), accent = a.prp) {
             if (ctl.extras.isEmpty()) Lbl(a, "Extra laps drawn on the Inputs charts", a.dim, 11)
@@ -128,13 +153,13 @@ private fun SetupTab(ctl: LapController, a: AP, scope: kotlinx.coroutines.Corout
         if (s != null) {
             Card(a, stringResource(R.string.stats_lap_a), accent = a.grn) {
                 val stats = remember(s) { LapMath.buildStats(s.meta, s.df) }
-                for ((k, v) in stats) Row(Modifier.fillMaxWidth()) { Lbl(a, k, a.dim, 12, modifier = Modifier.weight(1f)); Lbl(a, v, a.fg, 12, true) }
+                for ((k, v) in stats) Row(Modifier.fillMaxWidth()) { val (n, x) = Units.stat(k, v); Lbl(a, n, a.dim, 12, modifier = Modifier.weight(1f)); Lbl(a, x, a.fg, 12, true) }
                 LapMath.lapFuelUsed(s.df)?.let { Row(Modifier.fillMaxWidth()) { Lbl(a, "Fuel / lap", a.dim, 12, modifier = Modifier.weight(1f)); Lbl(a, it, a.fg, 12, true) } }
             }
             Card(a, stringResource(R.string.sectors_lap_a), accent = a.org) {
                 val sec = remember(s) { LapMath.buildSectorStats(s.df) }
                 Row(Modifier.fillMaxWidth()) { for (h in listOf("", "Time", "Avg", "Top")) Lbl(a, h, a.dim, 11, modifier = Modifier.weight(1f)) }
-                for (r in sec) Row(Modifier.fillMaxWidth()) { for (c in r) Lbl(a, c, a.fg, 12, modifier = Modifier.weight(1f)) }
+                for (r in sec) Row(Modifier.fillMaxWidth()) { r.forEachIndexed { i, c -> Lbl(a, if (i < 2) c else fixed(Units.speed(c.toDoubleOrNull() ?: 0.0), 0), a.fg, 12, modifier = Modifier.weight(1f)) } }
             }
             Card(a, stringResource(R.string.lap_notes), accent = a.yel) {
                 Field(a, notes, "notes for this lap", Modifier.fillMaxWidth()) { notes = it; notesSaved = false }
@@ -167,11 +192,21 @@ private fun SetupTab(ctl: LapController, a: AP, scope: kotlinx.coroutines.Corout
                 TBtn(a, stringResource(R.string.export_chart_html), Modifier.fillMaxWidth(), color = a.cyn) {
                     scope.launch {
                         val extras = ctl.extrasFor()
-                        val f = withContext(Dispatchers.Default) { LapCharts.build(ctl.group, LapCharts.Input(a, s.df, if (ctl.compare) ctl.b?.df else null, extras, ctl.consensus, if (ctl.group == "Theoretical") ctl.theoryPool() else null, ctl.dynoIn(ctl.compare && ctl.b != null))) }
+                        val f = withContext(Dispatchers.Default) { LapCharts.build(ctl.group, LapCharts.Input(a, s.df, if (ctl.compare) ctl.b?.df else null, extras, ctl.consensus, if (ctl.group in POOLED) ctl.theoryPool() else null, ctl.dynoIn(ctl.compare && ctl.b != null))) }
                         html = withContext(Dispatchers.Default) { Exports.chartHtml(ctx, a, f, "TRACE Lap Analyst — " + ctl.group) }
                         saveHtml.launch("trace_${LapMath.safeName(ctl.group)}_${LapMath.safeName(s.meta.text("track"))}.html")
                     }
                 }
+                TBtn(a, "Export to MoTeC (.ld)", Modifier.fillMaxWidth(), color = a.grn) {
+                    scope.launch {
+                        try {
+                            ld = withContext(Dispatchers.Default) { Motec.build(s.df, s.meta, Account.load(ctx).psn) }
+                            saveLd.launch("${LapMath.safeName(LapMath.lapLabel(s.meta, true))}.ld")
+                        } catch (e: Exception) { backupMsg = "Couldn't make the .ld file: ${e.message}" }
+                    }
+                }
+                TBtn(a, "Use as the reference lap", Modifier.fillMaxWidth(), color = a.yel) { asReference = true }
+                TBtn(a, "Deleted laps", Modifier.fillMaxWidth(), color = a.yel) { showDeleted = true }
                 TBtn(a, stringResource(R.string.find_duplicate_laps), Modifier.fillMaxWidth(), color = a.yel) {
                     scope.launch { dupMsg = null; dupGroups = withContext(Dispatchers.IO) { LapClean.findDuplicates(ctl.lapsDir) } }
                 }
@@ -207,8 +242,9 @@ private fun SetupTab(ctl: LapController, a: AP, scope: kotlinx.coroutines.Corout
             dismissButton = { TBtn(a, if (dupMsg == null) "Cancel" else "Close") { dupGroups = null } })
     }
     replayMsg?.let { ReportDialog(a, stringResource(R.string.replay3d_title), it) { replayMsg = null } }
+    if (showDeleted) DeletedLaps(a, ctl.book, { scope.launch { ctl.refresh() } }) { showDeleted = false }
     val mode = pick
-    if (mode != null) LapPicker(a, ctl.rows, "Pick lap " + (if (mode == "X") "(overlay)" else mode), { r ->
+    if (mode != null) LapPicker(a, ctl, "Pick lap " + (if (mode == "X") "(overlay)" else mode), { r ->
         pick = null
         scope.launch {
             when (mode) { "A" -> { ctl.setA(r.path); onLoaded() }; "B" -> ctl.setB(r.path); else -> ctl.addExtra(r.path, overlayColors) }
@@ -234,7 +270,7 @@ private fun ChartsTab(ctl: LapController, a: AP) {
     }
     LaunchedEffect(ctl.epoch, ctl.group, ctl.compare, a) {
         fig = null; err = null
-        val pool = if (ctl.group == "Theoretical") ctl.theoryPool() else null
+        val pool = if (ctl.group in POOLED) ctl.theoryPool() else null
         val extras = ctl.extrasFor()
         val dfb = if (ctl.compare) ctl.b?.df else null
         try {
@@ -390,7 +426,16 @@ fun ReplayView(a: AP, dfa: Frame, dfb: Frame?, speeds: List<Double>, race: Boole
                 val xf = remember(s, dfb, wPx, hPx) { mapXf(listOfNotNull(dfa, dfb), wPx, hPx) }
                 val paths = remember(s, xf, heat, deltas) { buildPaths(dfa, xf, deltas) }
                 val bnd = remember(s) { Pair(Np.min(dfa["world_x"]), Np.max(dfa["world_x"])) }
+                val layout = remember(s) { if (race) null else TrackShape.layoutOf(dfa) }
+                val turns = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textAlign = android.graphics.Paint.Align.CENTER } }
                 Canvas(Modifier.fillMaxSize()) {
+                    for (l in TrackShape.edges(layout)) {
+                        val p = Path()
+                        for (k in l.x.indices) if (k == 0) p.moveTo(xf.x(l.x[k]), xf.y(l.z[k])) else p.lineTo(xf.x(l.x[k]), xf.y(l.z[k]))
+                        drawPath(p, a.dim.copy(alpha = 0.6f), style = Stroke(width = 1f * density))
+                    }
+                    turns.textSize = 10f * density; turns.color = a.fg.copy(alpha = 0.75f).toArgb()
+                    drawIntoCanvas { cv -> for (c in TrackShape.corners(layout)) cv.nativeCanvas.drawText("${c.number}", xf.x(c.x), xf.y(c.z), turns) }
                     if (boundary != null && boundary.isNotEmpty()) {
                         val dash = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6f * density, 5f * density))
                         for (side in 0..1) {

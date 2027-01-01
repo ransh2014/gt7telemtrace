@@ -27,11 +27,11 @@ def _draw(fn, size, theme_bg, *args, **kw) -> dict:
 
 def lap_chart(name, df, dfb=None, *, extra=None, consensus=None, pool=None) -> dict:
     """Spec for a Lap Analyst group. The keyword arguments mirror what the Tk window passes each group."""
-    from .. import lap_charts
+    from ..analysis import lap_charts
     fn, size = registry.lap_group(name)
     if name == "Consensus":
         return _draw(fn, size, lap_charts.BG, df, dfb, consensus)
-    if name == "Theoretical":
+    if name in registry.POOL_GROUPS:
         return _draw(fn, size, lap_charts.BG, df, dfb, pool)
     if name == "Inputs" and extra:
         return _draw(fn, size, lap_charts.BG, df, dfb, extra)
@@ -39,7 +39,7 @@ def lap_chart(name, df, dfb=None, *, extra=None, consensus=None, pool=None) -> d
 
 
 def race_chart(name, df, dfb=None, *, baseline=None) -> dict:
-    from .. import race_charts
+    from ..analysis import race_charts
     fn, size = registry.race_group(name)
     if name == "Corners":
         return _draw(fn, size, race_charts.BG, df, dfb, baseline)

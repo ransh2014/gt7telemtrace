@@ -3,8 +3,8 @@ import re
 
 import numpy as np
 
-from gt7telem import replay3d
-from gt7telem.overlay_page import OVERLAY
+from gt7telem.analysis import replay3d
+from gt7telem.web.overlay_page import OVERLAY
 
 
 def _samples(n=300):

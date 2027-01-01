@@ -16,7 +16,7 @@ def root():
 
 
 def test_scroll_view_keeps_minimum_size_and_scrolls(root):
-    from gt7telem import uiscroll
+    from gt7telem.look import uiscroll
     inner = uiscroll.scroll_view(root, "#000000", 900, 500)
     root.update()
     assert inner.winfo_width() == 900 and inner.winfo_height() == 500   # window is smaller: it scrolls
@@ -28,7 +28,7 @@ def test_scroll_view_keeps_minimum_size_and_scrolls(root):
 def test_tab_strip_follows_the_notebook(root):
     from tkinter import ttk
 
-    from gt7telem import uiscroll
+    from gt7telem.look import uiscroll
     nb = ttk.Notebook(root, style="Plain.TNotebook")
     nb.pack(fill="both", expand=True)
     names = [f"Group {i}" for i in range(20)]

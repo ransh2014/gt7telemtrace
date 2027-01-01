@@ -29,7 +29,7 @@ object SetupAdvisor {
     class Balance(val under: Double, val over: Double, val n: Int)
     class Diagnosis(val ok: Boolean, val msg: String, val balance: Map<String, Balance>, val findings: List<Finding>)
 
-    private fun col(df: Frame, name: String, def: Double = 0.0): DoubleArray =
+    internal fun col(df: Frame, name: String, def: Double = 0.0): DoubleArray =
         if (df.has(name)) df[name].let { a -> DoubleArray(a.size) { if (a[it].isNaN()) def else a[it] } } else DoubleArray(df.n) { def }
 
     /** Mean front road-wheel angle (rad) per row, or null if the lap has no such data. */
@@ -108,7 +108,7 @@ object SetupAdvisor {
             val share = mean(braking) { kotlin.math.min(slipFl[it], slipFr[it]) < LOCK }
             if (share >= MILD) findings.add(Finding("lockup", "entry", share, sev(share),
                 "The front wheels lock on ${fixed(share * 100, 0)}% of your hard braking.",
-                listOf("Brake balance −1 (towards the rear)", "ABS +1", "Front brake-pad/toe: front toe 0.0")))
+                listOf("Brake balance +1 (towards the rear)", "ABS +1", "Front brake-pad/toe: front toe 0.0")))
         }
 
         if (df.has("ride_height_mm")) {
@@ -133,7 +133,7 @@ object SetupAdvisor {
 
     private fun overFinding(ph: String, share: Double): Finding {
         val fixes = when (ph) {
-            "entry" -> listOf("LSD decel −5", "Brake balance +1 (towards the front)", "Rear ARB −1", "Rear toe +0.1")
+            "entry" -> listOf("LSD decel −5", "Brake balance −1 (towards the front)", "Rear ARB −1", "Rear toe +0.1")
             "mid" -> listOf("Rear ARB −2", "Rear camber −0.3", "Rear toe +0.1")
             else -> listOf("LSD accel −5", "Rear ARB −2", "Rear toe +0.1", "Traction control +1")
         }

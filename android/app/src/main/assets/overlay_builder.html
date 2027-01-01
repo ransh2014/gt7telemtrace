@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>TRACE overlay builder</title>
+<style>
+body{margin:0;background:#0e0e11;color:#f2f0ec;font-family:Sora,"Segoe UI",system-ui,sans-serif;display:flex;min-height:100vh}
+#side{width:300px;padding:20px;box-sizing:border-box;background:#17171c;border-right:1px solid #2a2a31}
+h1{font-size:16px;margin:0 0 14px}label{display:block;margin:6px 0;font-size:14px}select,input[type=text]{width:100%;box-sizing:border-box;
+background:#0e0e11;color:#f2f0ec;border:1px solid #2a2a31;border-radius:4px;padding:6px;font:12px ui-monospace,monospace}
+button{margin-top:8px;background:#c8102e;color:#fff;border:0;border-radius:4px;padding:8px 12px;font:600 13px system-ui;cursor:pointer}
+.sm{color:#96949c;font-size:12px;margin-top:12px}#prev{flex:1;position:relative;background:repeating-conic-gradient(#222 0 25%,#2a2a2a 0 50%) 0 0/24px 24px}
+</style></head><body>
+<div id="side"><h1>Overlay builder</h1><div id="ws"></div>
+<label><input type="checkbox" id="vo"> Speak coach and pit lines (audio for OBS)</label><div class="sm">Position</div><select id="pos"><option value="bl">bottom left</option><option value="br">bottom right</option>
+<option value="tl">top left</option><option value="tr">top right</option></select>
+<div class="sm">Scale <span id="sv">1.0</span></div><input id="sc" type="range" min="0.5" max="2.5" step="0.1" value="1" style="width:100%">
+<div class="sm">OBS Browser Source URL (1920 x 1080)</div><input type="text" id="url" readonly>
+<button id="cp">Copy URL</button><div class="sm" id="msg"></div></div>
+<div id="prev"><div style="padding:24px;font-size:14px;line-height:1.6;max-width:520px">Tick the widgets on the left, then copy the URL into an OBS Browser Source (width 1920, height 1080).<br><br><a id="op" href="#" target="_blank" rel="noopener" style="color:#c8102e">Open a live preview in a new tab</a><br><span class="sm">The preview page is transparent; drive in GT7 (or have TRACE connected) to see it move.</span></div></div>
+<script>
+var W=[["speed","Speed",1],["gear","Gear",1],["inputs","Throttle / brake",1],["delta","Delta vs best",1],["lap","Lap time",1],
+["coach","Coach message",1],["rpm","RPM bar",0],["tyres","Tyre temps",0],["top","Gap to top lap",0],["best","Best lap",0],
+["fuel","Laps of fuel",0],["fsave","Fuel save %",0],["pit","Pit-by lap",0]];
+var ws=document.getElementById("ws");
+W.forEach(function(w){var l=document.createElement("label"),c=document.createElement("input");c.type="checkbox";c.value=w[0];c.checked=!!w[2];
+c.onchange=upd;l.appendChild(c);l.appendChild(document.createTextNode(" "+w[1]));ws.appendChild(l)});
+function upd(){var on=[].slice.call(ws.querySelectorAll("input:checked")).map(function(c){return c.value}),
+p=document.getElementById("pos").value,s=document.getElementById("sc").value;
+document.getElementById("sv").textContent=parseFloat(s).toFixed(1);
+var q="?w="+(on.join(",")||"speed")+"&pos="+p+(parseFloat(s)!==1?"&s="+s:"")+(document.getElementById("vo").checked?"&voice=1":"");
+document.getElementById("url").value=location.origin+"/overlay"+q;document.getElementById("op").href="/overlay"+q}
+document.getElementById("pos").onchange=upd;document.getElementById("vo").onchange=upd;document.getElementById("sc").oninput=upd;
+document.getElementById("cp").onclick=function(){var u=document.getElementById("url");u.select();
+var m=document.getElementById("msg");try{navigator.clipboard.writeText(u.value).then(function(){m.textContent="Copied."},function(){document.execCommand("copy");m.textContent="Copied."})}
+catch(e){document.execCommand("copy");m.textContent="Copied."}};
+upd();
+</script></body></html>

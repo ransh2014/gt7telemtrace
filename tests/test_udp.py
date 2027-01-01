@@ -14,8 +14,8 @@ import pytest
 
 Salsa20 = pytest.importorskip("Crypto.Cipher.Salsa20", reason="pycryptodome not installed")
 
-from gt7telem import udp as _udp  # noqa: E402
-from gt7telem.udp import _decrypt, _parse, _salsa20_pure  # noqa: E402
+from gt7telem.core import udp as _udp  # noqa: E402
+from gt7telem.core.udp import _decrypt, _parse, _salsa20_pure  # noqa: E402
 
 MAGIC = 0x47375330
 KEY = b"Simulator Interface Packet GT7 ver 0.0"[:32]

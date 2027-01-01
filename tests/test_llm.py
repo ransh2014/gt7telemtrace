@@ -14,8 +14,11 @@ import pytest
 from test_coach import _costly
 from test_corners import _lap
 
-from gt7telem import analysis_tools, coach, config, labels, llm
+from gt7telem import config
+from gt7telem.ai import llm
+from gt7telem.analysis import analysis_tools, coach
 from gt7telem.core import registry
+from gt7telem.look import labels
 
 TIP = "Brake 14 m later at T4."
 
@@ -25,7 +28,7 @@ def test_local_ai_is_off_by_default_and_a_shared_setting():
     assert config._DEFAULTS["LLM_ENABLED"] is False and config.LLM_ENABLED is False
     assert ("LLM_ENABLED", labels.PREF_LOCAL_AI) in registry.SETTINGS
     src = Path(config.__file__).parent
-    assert "L.PREF_LOCAL_AI" in (src / "dashboard.py").read_text(encoding="utf-8")
+    assert "L.PREF_LOCAL_AI" in (src / "windows" / "dashboard.py").read_text(encoding="utf-8")
 
 
 def test_pinned_downloads_are_https_and_carry_a_sha256():
@@ -499,7 +502,7 @@ def test_tui_switch_shows_the_warning_and_downloads_nothing(tmp_path, monkeypatc
     monkeypatch.setattr(tui.config, "save", lambda **kw: saved.append(kw) or True)
     monkeypatch.setattr(tui.udp, "get_snapshot", lambda: {})
     monkeypatch.setattr(tui.udp, "is_connected", lambda: False)
-    monkeypatch.setattr("gt7telem.trackdetect.fetch_shared", lambda *a, **k: None)
+    monkeypatch.setattr("gt7telem.data.trackdetect.fetch_shared", lambda *a, **k: None)
     monkeypatch.setattr(llm, "download_verified", lambda *a, **k: downloads.append(a))
     monkeypatch.setattr(llm, "llm_dir", lambda: tmp_path / "llm")
     monkeypatch.setattr(llm, "backend_for", lambda **k: llm.Backend("llama-cpp"))

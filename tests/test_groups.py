@@ -1,6 +1,6 @@
 import datetime
 
-from gt7telem import groups as g
+from gt7telem.online import groups as g
 
 
 def board():

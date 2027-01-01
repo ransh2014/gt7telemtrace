@@ -5,7 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from gt7telem import dashboard, lapclean
+from gt7telem.laps import lapclean
+from gt7telem.windows import dashboard
 
 
 def test_next_due_keeps_rate_despite_jitter():
@@ -80,7 +81,8 @@ def test_notifications_toggle_persists_and_gates_notify(tmp_path, monkeypatch):
     """The NOTIFICATIONS checkbox writes config.NOTIFY_ENABLED, which notify.notify() checks each call."""
     from types import SimpleNamespace
 
-    from gt7telem import config, notify
+    from gt7telem import config
+    from gt7telem.sound import notify
 
     monkeypatch.setattr(config, "_SETTINGS_FILE", tmp_path / "settings.json")
     monkeypatch.setattr(config, "_KEY_FILE", tmp_path / ".settings.key")
@@ -429,3 +431,15 @@ def test_move_duplicates_never_overwrites(tmp_path):
     moved, errors = lapclean.move_duplicates(lapclean.find_duplicates(tmp_path), tmp_path)
     assert not errors and (dup / "b.json").read_text(encoding="utf-8") == "old"
     assert (dup / "b_1.json").exists()
+
+
+def test_session_summary_fuel_ignores_a_refuel():
+    """A stop or a restart fills the tank, which used to show as less than zero fuel used."""
+    from types import SimpleNamespace
+
+    from gt7telem.windows import dashboard
+    cls = next(c for c in vars(dashboard).values() if isinstance(c, type) and hasattr(c, "_append_session_summary"))
+    me = SimpleNamespace(_session_summary=[], _session_start_ts="x", _save_json=lambda *a, **k: None, log_msg=lambda *a: None)
+    samples = [{"lap_number": 1, "fuel_remaining": f, "fuel_capacity": 100.0} for f in (99.8, 95.0, 90.0, 100.0, 100.0, 98.0)]
+    cls._append_session_summary(me, {"samples": samples, "recorded_at": "x", "track": "t", "car": "c", "race_duration_s": 1.0})
+    assert me._session_summary[0]["fuel_used"] == 11.8

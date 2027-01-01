@@ -28,18 +28,39 @@ session or a previously recorded lap.
 
 ## Where things live
 
-- `src/gt7telem/udp.py` — heartbeat, packet receive/decrypt, the public
+The package is in folders by what the files do. A new file goes in one of them, never loose in `src/gt7telem/`
+(a test checks):
+
+| Folder | What's in it |
+|---|---|
+| `windows/` | The windows you see: the Live Dashboard, both analysts and everything they open. |
+| `analysis/` | Everything that works something out from your laps: charts, corners, coaching, setups, dyno, reviews, exports. |
+| `laps/` | Your saved laps: records, stars, deleted laps, backups, the garage, levels and streaks. |
+| `web/` | Pages other devices open: the web dashboard and its passcode, the OBS overlay, the metrics page. |
+| `look/` | What the windows share: colours, fonts, wording, units, scrolling, pictures to share. |
+| `sound/` | Spoken alerts, notifications, the shift beep and the cheer. |
+| `data/` | Car and track lists, and recognising the track. |
+| `online/` | The only parts that go online: leaderboard, ghost, share links, groups, sign-in, usage data, update check. |
+| `ai/` | The optional local AI wording. |
+| `core/` | The parts with no window: the GT7 connection, recording, live logic, the list of chart groups and tools |
+| `raceeng/` | The race engineer |
+| `tui/` | The terminal edition |
+
+`launcher.py`, `cli.py`, `headless.py` and `config.py` stay in the main folder, and so do the two CSV lists, because the
+website reads those from GitHub at that address. `moved.py` keeps the old names (`import gt7telem.udp`) working.
+
+- `src/gt7telem/core/udp.py` — heartbeat, packet receive/decrypt, the public
   `get_snapshot()` / `get_diagnostics()` API. Protocol changes belong here.
-- `src/gt7telem/dashboard.py`, `lap_analyst.py`, `race_analyst.py` — the
+- `src/gt7telem/windows/dashboard.py`, `lap_analyst.py`, `race_analyst.py` — the
   three Tkinter GUI apps. Each is a single self-contained module by design
   (no shared UI framework) to keep the whole project pip-installable with
   zero extra runtime dependencies. Logic that has no UI lives in small
-  tkinter-free modules next to them so it can be tested headlessly:
+  tkinter-free modules in the other folders so it can be tested headlessly:
   `corners.py`, `consistency.py`, `theoretical.py`, `dyno.py`, `ghost.py`, `records.py`,
-  `voice.py`, `keepawake.py`, `lapclean.py`, `trackdetect.py`, `uiscroll.py`, `theme.py` (the website's colours/fonts; TTFs in `fonts/`) and `share_card.py` (the lap/race PNG renderer). Every file in
+  `voice.py`, `keepawake.py`, `lapclean.py`, `trackdetect.py`, `uiscroll.py`, `theme.py` (the website's colours/fonts; TTFs in `look/fonts/`) and `share_card.py` (the lap/race PNG renderer). Every file in
   `src/gt7telem/` must be listed in `tools/source_readme.txt` (a test checks)
   and on the website's `totalfiles.html`.
-- `src/gt7telem/cars.py` / `car_ids.csv` and `src/gt7telem/tracks.py` /
+- `src/gt7telem/data/cars.py` and `src/gt7telem/data/tracks.py` with `src/gt7telem/car_ids.csv` and
   `course_ids.csv` — ID → name lookups, sourced from
   [ddm999/gt7info](https://ddm999.github.io/gt7info/).
 - `add_car.py` / `add_track.py` — CLI helpers for adding a missing ID
@@ -51,7 +72,7 @@ session or a previously recorded lap.
   1.71). When a GT7 update changes physics again, bump them there, in
   the website's `leaderboard.html`, and in the `validate_lap_submission` /
   `get_consensus_line` SQL functions.
-- `src/gt7telem/labels.py` — every piece of UI wording the desktop and Android apps share (window titles, headers, buttons, preference names, card text). Change a label **here**, run `python tools/gen_android_strings.py` (writes `android/app/src/main/res/values/strings.xml`) and use `R.string.<name>` in the Kotlin screen; `tests/test_android_parity.py` fails CI until the two agree. `tools/gen_android_webui.py` likewise copies the desktop web-UI page into the Android assets.
+- `src/gt7telem/look/labels.py` — every piece of UI wording the desktop and Android apps share (window titles, headers, buttons, preference names, card text). Change a label **here**, run `python tools/gen_android_strings.py` (writes `android/app/src/main/res/values/strings.xml`) and use `R.string.<name>` in the Kotlin screen; `tests/test_android_parity.py` fails CI until the two agree. `tools/gen_android_webui.py` likewise copies the desktop web-UI page into the Android assets.
 - `android/` — the standalone Android app (Kotlin + Jetpack Compose, built with
   Gradle: `gradlew assembleRelease`). Its packet decoding is checked against golden
   packets made by `android/tools/make_fixtures*.py` from the Python code (the 1.2.0

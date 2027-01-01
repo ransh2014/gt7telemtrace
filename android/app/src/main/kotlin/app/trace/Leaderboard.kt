@@ -105,6 +105,10 @@ object Leaderboard {
 
     /** lap_submission_error */
     fun submissionError(meta: Meta, df: Frame): String? {
+        if (Demo.on) return "This is a demo lap, so it can't be submitted."
+        if (meta.truthy("challenge")) return "This is a friend's lap, so it can't be submitted. Only laps you drove yourself can."
+        if (meta.truthy("replay"))
+            return "This lap was recorded from a replay, so it can't be submitted. Only laps you drove yourself can."
         if (meta.truthy("incomplete"))
             return "This lap is incomplete -- it was stopped before the line, so its time only covers part of a lap. Only complete laps can be submitted."
         if (df.n == 0) return "This lap has no samples to submit."

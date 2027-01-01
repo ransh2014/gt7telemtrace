@@ -33,7 +33,7 @@ ONLY = {"llm": {"MAX_CHARS", "TEMPERATURE", "MAX_TOKENS", "TIMEOUT_S", "CONTEXT"
 def _consts_py(name):
     out = {}
     for m in re.finditer(r"^([A-Z][A-Z0-9_]+)\s*=\s*(-?[0-9][0-9_]*\.?[0-9]*(?:e-?\d+)?)\s*(?:#.*)?$",
-                         (PY / f"{name}.py").read_text(encoding="utf-8"), re.M):
+                         next(PY.rglob(f"{name}.py")).read_text(encoding="utf-8"), re.M):
         if name not in ONLY or m.group(1) in ONLY[name]:
             out[m.group(1)] = float(m.group(2).replace("_", ""))
     return out

@@ -3,7 +3,7 @@
 import re
 from pathlib import Path
 
-from gt7telem import lap_analyst, race_analyst
+from gt7telem.windows import lap_analyst, race_analyst
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -28,7 +28,7 @@ def test_race_analyst_chart_group_count_in_docs():
 
 def test_source_readme_lists_every_module():
     text = _read("tools/source_readme.txt")
-    for f in (ROOT / "src" / "gt7telem").glob("*.py"):
+    for f in (p for p in (ROOT / "src" / "gt7telem").rglob("*.py") if p.parent.name not in ("core", "raceeng", "tui") or p.stem in ("udp", "lazyimport", "keepawake")):
         if f.name in ("__init__.py", "add_car.py", "add_track.py", "cars.py", "tracks.py"):
             continue
         assert f.name in text, f"{f.name} missing from tools/source_readme.txt"

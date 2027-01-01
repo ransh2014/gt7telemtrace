@@ -133,6 +133,14 @@ body{animation:page-fade-in .4s ease forwards;opacity:0}
 @keyframes line-up{to{opacity:1;transform:translateY(0)}}
 @keyframes live-pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.8)}}
 @keyframes tile-in{from{opacity:0;transform:translateY(22px)}to{opacity:1;transform:translateY(0)}}
+/* race engineer banner: large enough to read from the driving seat */
+#eng{display:none;position:sticky;top:0;z-index:80;margin:0 max(10px,env(safe-area-inset-left)) 8px;padding:14px 20px;
+ background:var(--bg-1);border:1px solid var(--line-2);border-left:6px solid var(--orange);border-radius:8px}
+#eng.on{display:block}
+#eng.urgent{background:var(--orange);border-color:var(--orange);color:#fff}
+#engt{font-family:var(--font-impact);font-size:clamp(1.8rem,6vw,3.6rem);line-height:1.12;letter-spacing:.01em}
+#engs{font:700 clamp(.9rem,2.6vw,1.4rem) var(--font-mono);color:var(--gold,#c9a24b);margin-top:4px}
+#eng.urgent #engs{color:#fff}
 /* hero-style page header */
 .page-hdr{position:relative;overflow:hidden;padding-top:40px;padding-bottom:26px}
 .page-hdr::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
@@ -204,6 +212,7 @@ body{animation:page-fade-in .4s ease forwards;opacity:0}
  <h1><span class="hl">Live</span><span class="hl"><em>Telemetry</em></span></h1>
  <div class="stline"><span id="ident"></span></div>
 </div>
+<div id="eng" role="status" aria-live="polite"><div id="engt"></div><div id="engs"></div></div>
 <main id="main">
  <section class="page" id="p0"></section><section class="page" id="p1"></section>
  <section class="page" id="p2"></section><section class="page" id="p3"></section>
@@ -348,13 +357,14 @@ function tyres(parent,pg){
 function fuel(parent,pg){
  var c=card(parent,"FUEL & STRATEGY (estimates)"),r1=el("div",{"class":"row"},c),fa=el("b",null,r1),fb=el("span",{"class":"dim"},r1),
   bar=el("div",{"class":"bar"},c),fi=el("i",null,bar),rows={};
- [["Laps of fuel","fl"],["Burn / lap","fpl"],["Finish check","fin"],["Pit by","pit"],["Tyre stint","stint"],["Pace loss","loss"],["Trend","trend"],["Tyre state","tyre"]].forEach(function(a){
+ [["Laps of fuel","fl"],["Burn / lap","fpl"],["Finish check","fin"],["Fuel save","fsave"],["Pit by","pit"],["Tyre stint","stint"],["Pace loss","loss"],["Trend","trend"],["Tyre state","tyre"]].forEach(function(a){
   var r=el("div",{"class":"row"},c);el("span",{"class":"dim",text:a[0]},r);rows[a[1]]=el("b",null,r)});
  reg(pg,function(){var pct=S.cap>0?S.fuel/S.cap:0;fi.style.width=Math.max(0,Math.min(1,pct))*100+"%";
   fi.style.background=S.fl!=null&&S.fl<2?"var(--bad)":S.fl!=null&&S.fl<4?"var(--warn)":"var(--c)";
   var u=S.cap===100||S.ev?"%":"";fa.textContent=S.fuel.toFixed(1)+u+(S.cap>0&&S.cap!==100?" / "+S.cap.toFixed(0):"");fb.textContent=Math.round(pct*100)+"%";
   rows.fl.textContent=S.fl==null?"--":S.fl.toFixed(1);rows.fpl.textContent=S.fpl==null?"--":S.fpl.toFixed(2)+u;
   rows.fin.textContent=S.spare==null?"--":S.spare<0?"SHORT "+Math.abs(S.spare).toFixed(1)+" laps":S.stop?"TIGHT":"+"+S.spare.toFixed(1)+" laps";
+  rows.fsave.textContent=S.fsave==null?"--":S.fsave>0?"BURN "+S.fsave.toFixed(1)+"% LESS":"NOT NEEDED";
   rows.pit.textContent=S.pit!=null?"LAP "+S.pit:S.stop===false?"NO STOP":"--";
   rows.stint.textContent=S.stint==null?"--":S.stint+" laps";rows.loss.textContent=S.loss==null?"--":"+"+S.loss.toFixed(2)+"s";
   rows.trend.textContent=S.trend==null?"--":(S.trend>0?"+":"")+S.trend.toFixed(2)+"s/lap";rows.tyre.textContent=S.tyre||"--"});
@@ -419,7 +429,9 @@ function connect(){
   if(m.type==="f"){for(var k in m)S[k]=m[k];lastFrameAt=performance.now();
    HIST.push({t:performance.now(),thr:S.thr,brk:S.brk,str:Math.max(-1,Math.min(1,S.str))});while(HIST.length&&performance.now()-HIST[0].t>21000)HIST.shift();
    if(S.ok)setConn("live","LIVE"+(S.loss_pkt?" · loss "+S.loss_pkt+"%":""));else setConn("wait","WAITING");
-   $("ident").textContent=[S.car,S.track].filter(Boolean).join(" · ")}
+   $("ident").textContent=[S.car,S.track].filter(Boolean).join(" · ");
+   $("engt").textContent=S.eng||"";$("engs").textContent=S.engs||"";
+   $("eng").className=(S.eng||S.engs)?("on"+(S.engu&&S.eng?" urgent":"")):""}
   else if(m.type==="track"){TRACK=m.pts||[]}
   else if(m.type==="idle"){setConn("wait","WAITING")}};
  ws.onclose=function(){ws=null;setConn("off","DISCONNECTED");

@@ -2,7 +2,7 @@ import json
 
 import numpy as np
 
-from gt7telem import race_analyst as ra
+from gt7telem.windows import race_analyst as ra
 
 
 def _race(tmp_path, n=1200, hz=60, refuel=True):

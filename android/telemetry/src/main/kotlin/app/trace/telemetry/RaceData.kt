@@ -17,12 +17,17 @@ object RaceLoader {
         "fuel_remaining", "fuel_capacity", "oil_temp", "water_temp", "oil_pressure",
         "ang_x", "ang_y", "ang_z", "vel_x", "vel_y", "vel_z",
         "heading", "track_position", "lap_number", "current_position",
-        "total_positions", "in_pit", "t",
+        "total_positions", "in_pit", "t", "last_lap_ms",
     )
     const val PIT_LANE_MAX_KPH = 100.0
     const val REFUEL_MIN_JUMP = 0.5
 
-    fun load(file: File): RaceFile = load(JsonColumns.read(file))
+    /** Recorded for each sample but read by nothing on the race side: left out, a race is a third smaller in memory. */
+    private val UNUSED = setOf("torque_vectors", "flags_8e", "flags_8f", "flags_93", "est_top_speed", "time_of_day", "car_id", "wheel_rotation", "steering_angular_velocity",
+        "sway", "heave", "surge", "energy_recovery", "throttle_filtered", "brake_filtered", "current_lap_ms", "wheel_steering_angle_l", "wheel_steering_angle_r", "wheel_base", "steering_source")
+
+    fun read(ins: java.io.InputStream): JsonColumns.Raw = JsonColumns.read(ins) { it !in UNUSED }
+    fun load(file: File): RaceFile = load(file.inputStream().buffered(1 shl 16).use { read(it) })
 
     fun load(raw: JsonColumns.Raw): RaceFile {
         if (!raw.hadSamples && raw.meta.isEmpty()) throw IllegalArgumentException("Not a TRACE race file")
@@ -111,9 +116,27 @@ object RaceLoader {
     }
 
     class Split(val lap: Int, val timeS: Double, val complete: Boolean, val avgSpeed: Double, val topSpeed: Double,
-                val brakePct: Double, val throttlePct: Double, val maxLatG: Double)
+                val brakePct: Double, val throttlePct: Double, val maxLatG: Double) {
+        /** False for a lap 1 that began past the line: see [lapSplitStats]. */
+        var full = true
+    }
 
     private fun mean(a: DoubleArray, r: IntRange): Double { var s = 0.0; for (i in r) s += a[i]; return s / (r.last - r.first + 1) }
+
+    /** Lap time of a finished segment: GT7's own from the first sample past the line, else our clock (old files). */
+    private fun finishTime(df: Frame, seg: IntRange, endT: Double): Double {
+        val t = df["t"]; val n = seg.last + 1
+        if (n < df.n && df["lap_number"][n].toInt() == df["lap_number"][seg.first].toInt() + 1) {
+            val ms = df["last_lap_ms"][n]
+            return if (ms > 0) ms / 1000.0 else t[n] - t[seg.first]
+        }
+        return endT - t[seg.first]
+    }
+
+    private const val SHORT_LAP = 0.97       // lap 1 shorter than this share of the others isn't a whole lap
+
+    /** True when the recording has your race position moving; some races send only the grid slot. */
+    fun positionIsLive(df: Frame): Boolean = df["current_position"].filter { it > 0 }.distinct().size > 1
 
     fun lapSplitStats(df: Frame): List<Split> {
         val segs = countedSegments(df)
@@ -123,10 +146,17 @@ object RaceLoader {
         for ((k, seg) in segs.withIndex()) {
             val i = k + 1
             val endT = if (i < segs.size) t[segs[i].first] else t[seg.last]
-            val lapTime = endT - t[seg.first]
             val lapNo = ln[seg.first].toInt()
+            val lapTime = finishTime(df, seg, endT)
             out.add(Split(if (lapNo != 0) lapNo else i, lapTime, i < segs.size || lastLapSeen > lapNo,
                 mean(spd, seg), seg.maxOf { spd[it] }, mean(brk, seg) * 100, mean(thr, seg) * 100, seg.maxOf { abs(lat[it]) }))
+        }
+        // A rolling start goes green up to 440 m past the line, so lap 1 is that much shorter. GT7 doesn't count it as a best either.
+        if (out.size > 1 && out[0].lap == 1 && df.has("track_position")) {
+            val at = df["track_position"]
+            val length = segs.map { seg -> seg.maxOf { at[it] } }
+            val others = (1 until out.size).filter { out[it].complete }.map { length[it] }
+            if (others.isNotEmpty() && length[0] < SHORT_LAP * Np.median(others.toDoubleArray())) out[0].full = false
         }
         return out
     }
@@ -158,11 +188,12 @@ object RaceLoader {
     fun buildStats(meta: Meta, df: Frame): List<Pair<String, String>> {
         val splits = lapSplitStats(df)
         val lapTimes = splits.filter { it.complete && it.timeS > 1 }.map { it.timeS }
-        val best = lapTimes.minOrNull() ?: 0.0
-        val avg = if (lapTimes.isNotEmpty()) lapTimes.average() else 0.0
+        val whole = splits.filter { it.complete && it.full && it.timeS > 1 }.map { it.timeS }
+        val best = whole.minOrNull() ?: 0.0
+        val avg = if (whole.isNotEmpty()) whole.average() else 0.0
         val fuel = df["fuel_remaining"]
         var fuelUsed = 0.0
-        for (i in 0 until fuel.size - 1) { val d = fuel[i + 1] - fuel[i]; if (d < 0) fuelUsed += -d }
+        for (i in 0 until fuel.size - 1) { val d = fuel[i + 1] - fuel[i]; if (d < 0) fuelUsed += abs(d) }
         val fl = fuelPerLapStats(df)
         val dur: Any? = if (meta.containsKey("race_duration_s")) meta["race_duration_s"] else df["t"][df.n - 1] - df["t"][0]
         val thr = df["throttle"]
@@ -195,7 +226,7 @@ object RaceLoader {
         val segs = countedSegments(df); val splits = lapSplitStats(df)
         val out = ArrayList<LapFrame>()
         for ((seg, sp) in segs.zip(splits)) {
-            if (sp.complete && sp.timeS > 1 && seg.last - seg.first + 1 >= 20) out.add(LapFrame(sp.lap, sp.timeS, df.slice(seg.first, seg.last + 1)))
+            if (sp.complete && sp.full && sp.timeS > 1 && seg.last - seg.first + 1 >= 20) out.add(LapFrame(sp.lap, sp.timeS, df.slice(seg.first, seg.last + 1)))
         }
         return out
     }

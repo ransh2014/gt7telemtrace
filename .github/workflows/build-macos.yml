@@ -71,7 +71,11 @@ jobs:
           pyinstaller --onefile --windowed --name TRACE \
             --add-data "$PKG_DIR/car_ids.csv:gt7telem" \
             --add-data "$PKG_DIR/course_ids.csv:gt7telem" \
-            --add-data "$PKG_DIR/fonts:gt7telem/fonts" \
+            --add-data "$PKG_DIR/look/fonts:gt7telem/look/fonts" \
+            --add-data "$PKG_DIR/sound/cheer.wav:gt7telem/sound" \
+            --add-data "$PKG_DIR/data/track_shapes.json.gz:gt7telem/data" \
+            --add-data "$PKG_DIR/data/demo_laps.json.gz:gt7telem/data" \
+            --hidden-import PIL._tkinter_finder \
             --collect-submodules websockets \
             --collect-all textual --collect-all textual_plotext --collect-all plotext \
             entrypoint.py

@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from _fixtures import full_lap_data, full_race_data, slower_lap_data
 
-from gt7telem import lap_charts, race_charts
+from gt7telem.analysis import lap_charts, race_charts
 from gt7telem.core import charts, figspec, registry
 
 warnings.filterwarnings("ignore")

@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from gt7telem import theoretical
+from gt7telem.analysis import theoretical
 
 
 def _lap(speeds, length=3000.0, step=5.0):
@@ -81,7 +81,7 @@ def _row(car, track, t, path, incomplete=False, current=True):
 
 
 def test_candidates_are_the_fastest_same_car_and_track_laps_without_lap_a_itself():
-    from gt7telem import lap_analyst as la
+    from gt7telem.windows import lap_analyst as la
     rows = [_row("Car A", "Spa", 142.0, "/l/1.json"), _row("Car A", "Spa", 140.0, "/l/2.json"),
             _row("Car A", "Spa", 139.0, "/l/a.json"),                      # lap A's own file
             _row("car a", "SPA", 141.0, "/l/3.json"),                      # same, other capitalisation
@@ -99,7 +99,7 @@ def test_theoretical_chart_draws_and_explains_when_there_is_nothing_to_stitch():
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
 
-    from gt7telem import lap_analyst as la
+    from gt7telem.windows import lap_analyst as la
     a = _lap(lambda p: FAST if p < 1500 else SLOW)
     b = _lap(lambda p: SLOW if p < 1500 else FAST)
     fig = Figure(figsize=(12, 9))
@@ -114,5 +114,27 @@ def test_theoretical_chart_draws_and_explains_when_there_is_nothing_to_stitch():
 
 
 def test_lap_analyst_registers_the_theoretical_group():
-    from gt7telem import lap_analyst as la
+    from gt7telem.windows import lap_analyst as la
     assert "Theoretical" in [g[0] for g in la.GROUPS]
+
+
+def test_lap_spread_finds_the_inconsistent_zone():
+    steady = lambda p: 160.0
+    wobbly = [lambda p, k=k: 160.0 + (k if 1000 <= p < 1100 else 0.0) for k in (-30.0, 0.0, 30.0, 15.0)]
+    laps = [("S", _lap(steady))] + [(f"W{i}", _lap(f)) for i, f in enumerate(wobbly)]
+    r = theoretical.lap_spread(laps)
+    assert r is not None and r["n_laps"] == 5
+    top = r["zones"][0]
+    assert 900 <= top["start"] <= 1100 and top["std"] > 5
+    assert abs(float(np.median(r["speed_med"][:20])) - 160.0) < 0.5      # the median lap ignores the wobble
+    assert float(r["speed_std"][:20].max()) < 0.5                        # and the steady stretch has no spread
+    assert (r["speed_lo"] <= r["speed_med"] + 1e-9).all() and (r["speed_med"] <= r["speed_hi"] + 1e-9).all()
+
+
+def test_lap_spread_needs_three_laps_of_one_layout():
+    a = _lap(lambda p: 160.0)
+    assert theoretical.lap_spread([("A", a), ("B", a.copy())]) is None
+    longer = _lap(lambda p: 160.0, length=3600.0)
+    assert theoretical.lap_spread([("A", a), ("B", a.copy()), ("C", longer)]) is None
+    r = theoretical.lap_spread([("A", a), ("B", a.copy()), ("C", a.copy()), ("D", longer)])
+    assert r["skipped"] == 1 and r["n_laps"] == 3

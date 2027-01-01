@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from gt7telem import corners
+from gt7telem.analysis import corners
 
 APEXES = (600.0, 1500.0, 2400.0)
 

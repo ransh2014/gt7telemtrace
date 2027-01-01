@@ -5,8 +5,10 @@ Model: tests/test_android_parity.py does the same job for the Android app."""
 import re
 from pathlib import Path
 
-from gt7telem import analysis_tools, labels, lap_analyst, lap_charts, race_analyst, race_charts
+from gt7telem.analysis import analysis_tools, lap_charts, race_charts
 from gt7telem.core import registry
+from gt7telem.look import labels
+from gt7telem.windows import lap_analyst, race_analyst
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "gt7telem"
 
@@ -23,14 +25,14 @@ def test_both_analysts_draw_the_very_same_chart_groups_as_the_registry():
 
 
 def test_chart_tab_names_in_labels_match_the_registry():
-    assert labels.LAP_CHART_TABS == registry.lap_groups()
+    assert labels.LAP_CHART_TABS == [g for g in registry.lap_groups() if g not in labels.DESKTOP_ONLY_LAP_TABS]
     assert labels.RACE_CHART_TABS == registry.race_groups()
 
 
 def test_tk_sidebars_build_their_tool_buttons_from_the_registry():
-    assert "registry.LAP_TOOLS" in _read("lap_analyst.py")
-    assert "registry.RACE_TOOLS" in _read("race_analyst.py")
-    assert "registry.REPLAY_EXPORT_LABEL" in _read("lap_analyst.py")
+    assert "registry.LAP_TOOLS" in _read("windows/lap_analyst.py")
+    assert "registry.RACE_TOOLS" in _read("windows/race_analyst.py")
+    assert "registry.REPLAY_EXPORT_LABEL" in _read("windows/lap_analyst.py")
 
 
 def test_terminal_ui_builds_from_the_registry():
@@ -69,7 +71,7 @@ def test_renderers_hold_no_analysis():
 
 
 def test_chart_modules_and_the_core_have_no_tkinter():
-    for f in [SRC / "lap_charts.py", SRC / "race_charts.py", SRC / "analysis_tools.py", *(SRC / "core").glob("*.py"),
+    for f in [*(SRC / "analysis").glob("*.py"), *(SRC / "core").glob("*.py"),
               *(SRC / "tui").glob("*.py")]:
         src = f.read_text(encoding="utf-8")
         assert "import tkinter" not in src and "from tkinter" not in src, f.name

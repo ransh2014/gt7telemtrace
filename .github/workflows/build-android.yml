@@ -93,7 +93,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: android/app/src/ai/assets
-          key: ai-model-${{ hashFiles('src/gt7telem/llm.py') }}
+          key: ai-model-${{ hashFiles('src/gt7telem/ai/llm.py') }}
       - name: Fetch and verify the model
         working-directory: .
         run: python tools/fetch_ai_assets.py android/app/src/ai/assets

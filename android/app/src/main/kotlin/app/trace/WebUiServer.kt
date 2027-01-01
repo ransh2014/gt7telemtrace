@@ -10,6 +10,7 @@ import java.net.Socket
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.concurrent.atomic.AtomicInteger
+import app.trace.telemetry.Engineer
 import app.trace.telemetry.WebAuth
 import java.io.File
 import java.net.URLDecoder
@@ -23,7 +24,7 @@ import kotlin.math.abs
  * 6-digit code, the QR link or a remembered device) -- except requests from the phone itself (127.0.0.1 / ::1).
  * Nothing leaves the local network. Needs only the INTERNET permission the app already declares.
  */
-class WebUiServer(private val page: () -> ByteArray, private val loginPage: () -> ByteArray, devicesFile: File, private val overlayPage: () -> ByteArray) {
+class WebUiServer(private val page: () -> ByteArray, private val loginPage: () -> ByteArray, devicesFile: File, private val overlayPage: () -> ByteArray, private val builderPage: () -> ByteArray) {
     val auth = WebAuth(devicesFile)
     @Volatile private var remote = false
     @Volatile private var server: ServerSocket? = null
@@ -69,7 +70,7 @@ class WebUiServer(private val page: () -> ByteArray, private val loginPage: () -
     private fun clean(v: String?, n: Int = 80) = (v ?: "").filter { !it.isISOControl() }.take(n)
 
     /** webui_server.update(): extras = connected, curMs, delta, vsTop, strategy, car, track. */
-    fun update(d: Map<String, Any?>, connected: Boolean, curMs: Int?, delta: Double?, vsTop: Double?, st: app.trace.telemetry.StintTracker.Snapshot?, car: String, track: String, coach: String = "", radio: String = "") {
+    fun update(d: Map<String, Any?>, connected: Boolean, curMs: Int?, delta: Double?, vsTop: Double?, st: app.trace.telemetry.StintTracker.Snapshot?, car: String, track: String, coach: String = "", radio: String = "", engineer: Triple<String, Boolean, String> = Triple("", false, "")) {
         if (server == null) return
         try {
             synchronized(lock) {
@@ -98,7 +99,8 @@ class WebUiServer(private val page: () -> ByteArray, private val loginPage: () -
                     }
                 }
                 prevSpd = spd to now; smoothLong = lg
-                json = frame(d, spd, lg, connected, curMs, delta, vsTop, st, car, track, coach, radio).toString()
+                json = frame(d, spd, lg, connected, curMs, delta, vsTop, st, car, track, coach, radio)
+                    .put("eng", clean(engineer.first, 200)).put("engu", engineer.second).put("engs", clean(engineer.third, 120)).toString()
                 frameAt = System.nanoTime(); seq++
             }
         } catch (_: Exception) {}
@@ -127,7 +129,7 @@ class WebUiServer(private val page: () -> ByteArray, private val loginPage: () -
             .put("lap", num(d["lap_number"]).toInt()).put("laps", num(d["total_laps"]).toInt())
             .put("cur", curMs ?: JSONObject.NULL).put("last", d["last_lap_ms"] ?: JSONObject.NULL).put("best", d["best_lap_ms"] ?: JSONObject.NULL)
             .put("delta", r(delta, 2)).put("top", r(vsTop, 2))
-            .put("fl", r(st?.lapsOfFuel, 1)).put("fpl", r(st?.fuelPerLap, 2)).put("pit", st?.pitByLap ?: JSONObject.NULL)
+            .put("fl", r(st?.lapsOfFuel, 1)).put("fpl", r(st?.fuelPerLap, 2)).put("pit", st?.pitByLap ?: JSONObject.NULL).put("fsave", r(Engineer.fuelAdvice(st?.spareLaps, st?.lapsToRun).savePct, 1))
             .put("spare", r(st?.spareLaps, 1)).put("stop", st?.stopNeeded ?: JSONObject.NULL).put("stint", st?.stintAge ?: JSONObject.NULL)
             .put("loss", r(st?.paceLossS, 2)).put("trend", r(st?.trendSPerLap, 2)).put("tyre", st?.tyreState ?: JSONObject.NULL)
             .put("car", clean(car)).put("track", clean(track))
@@ -235,6 +237,7 @@ class WebUiServer(private val page: () -> ByteArray, private val loginPage: () -
             if (path == "/session") { respond(out, 204, "No Content", ByteArray(0)); return }
             // transparent OBS browser-source page; same login rules as the main page (everything below needs the code)
             if (path == "/overlay") { respond(out, 200, "OK", overlayPage(), "text/html; charset=utf-8"); return }
+            if (path == "/overlay/builder") { respond(out, 200, "OK", builderPage(), "text/html; charset=utf-8"); return }     // pick the widgets and copy the OBS address
             if (path == "/ws") {
                 // a web page on another site must not be able to read the feed
                 if (!sameOrigin(h)) { respond(out, 403, "Forbidden", "Forbidden\n".toByteArray()); return }

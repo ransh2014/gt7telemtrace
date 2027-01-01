@@ -4,7 +4,7 @@ import numpy as np
 from test_coach import _costly
 from test_corners import _lap
 
-from gt7telem import analysis_tools as at
+from gt7telem.analysis import analysis_tools as at
 
 
 def _lap_with_world(df):
@@ -65,7 +65,7 @@ def _tk_or_skip():
 
 def test_lap_analyst_tool_buttons_run_on_a_loaded_lap():
     _tk_or_skip()
-    from gt7telem import lap_analyst
+    from gt7telem.windows import lap_analyst
     app = lap_analyst.AnalystApp()
     try:
         app.withdraw()
@@ -82,7 +82,7 @@ def test_lap_analyst_tool_buttons_run_on_a_loaded_lap():
 
 def test_race_analyst_builds_with_the_tool_buttons_and_runs_them(monkeypatch):
     _tk_or_skip()
-    from gt7telem import race_analyst
+    from gt7telem.windows import race_analyst
     shown = []
     monkeypatch.setattr(race_analyst.messagebox, "showinfo", lambda *a, **k: shown.append(a))   # modal otherwise
     app = race_analyst.AnalystApp()
@@ -95,11 +95,12 @@ def test_race_analyst_builds_with_the_tool_buttons_and_runs_them(monkeypatch):
 
 
 def test_dashboard_hooks_speak_cues_and_log_tips(monkeypatch):
-    from gt7telem import coach, dashboard
+    from gt7telem.analysis import coach
+    from gt7telem.windows import dashboard
     spoken, logged = [], []
     monkeypatch.setattr(dashboard.voice, "speak", spoken.append)
     monkeypatch.setattr(dashboard.runtime_config, "VOICE_ENABLED", True)
-    monkeypatch.setattr(dashboard, "session", SimpleNamespace(paused=False))
+    monkeypatch.setattr(dashboard, "session", SimpleNamespace(paused=False, replay=False))
     fake = SimpleNamespace(log_msg=logged.append, _live_coach=coach.LiveCoach(),
                            _radio={"text": "", "until": 0.0, "lap": None})
     samples = [{**r, "ang_y": r["lat_g"] * 9.81 / max(r["speed_kmh"] / 3.6, 1)}

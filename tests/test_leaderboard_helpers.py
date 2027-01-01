@@ -7,8 +7,8 @@ import json
 
 import pytest
 
-from gt7telem import leaderboard
-from gt7telem.leaderboard import _compact_samples, _eq, lap_submission_error
+from gt7telem.online import leaderboard
+from gt7telem.online.leaderboard import _compact_samples, _eq, lap_submission_error
 
 
 def test_eq_is_a_plain_filter_value():

@@ -1,0 +1,192 @@
+{
+ "names": {
+  "Suzuka Circuit": {
+   "1": "the first corner",
+   "8": "Dunlop",
+   "9": "the first Degner",
+   "10": "the second Degner",
+   "12": "the hairpin",
+   "14": "the first part of Spoon",
+   "15": "the second part of Spoon",
+   "16": "130R",
+   "17": "the Casio Triangle",
+   "18": "the Casio Triangle"
+  },
+  "Circuit de Spa-Francorchamps": {
+   "1": "La Source",
+   "2": "Eau Rouge",
+   "3": "Raidillon",
+   "5": "Les Combes",
+   "7": "Malmedy",
+   "8": "Bruxelles",
+   "10": "Pouhon",
+   "12": "Fagnes",
+   "14": "Campus",
+   "15": "Curve Paul Frère",
+   "17": "Blanchimont",
+   "18": "the Bus Stop",
+   "19": "the Bus Stop"
+  },
+  "Autodromo Nazionale Monza": {
+   "1": "the first chicane",
+   "2": "the first chicane",
+   "3": "Curva Grande",
+   "4": "the second chicane",
+   "5": "the second chicane",
+   "6": "the first Lesmo",
+   "7": "the second Lesmo",
+   "8": "Ascari",
+   "9": "Ascari",
+   "10": "Ascari",
+   "11": "Parabolica"
+  },
+  "WeatherTech Raceway Laguna Seca": {
+   "2": "the Andretti hairpin",
+   "8": "the Corkscrew",
+   "9": "Rainey Curve"
+  },
+  "Brands Hatch Grand Prix Circuit": {
+   "1": "Paddock Hill Bend",
+   "2": "Druids",
+   "3": "Graham Hill Bend",
+   "4": "Surtees",
+   "6": "Hawthorn Bend",
+   "7": "Westfield Bend",
+   "10": "Sheene Curve",
+   "11": "Stirlings",
+   "12": "Clearways",
+   "13": "Clark Curve"
+  },
+  "Mount Panorama Motor Racing Circuit": {
+   "1": "Hell Corner",
+   "2": "Griffins Bend",
+   "10": "McPhillamy Park",
+   "18": "Forrest's Elbow",
+   "20": "the Chase",
+   "23": "Murray's Corner"
+  },
+  "Autodromo de Interlagos": {
+   "1": "the Senna S",
+   "2": "the Senna S",
+   "3": "Curva do Sol",
+   "4": "Descida do Lago",
+   "6": "Ferradura",
+   "10": "Bico de Pato",
+   "11": "Mergulho",
+   "12": "Junção"
+  },
+  "Goodwood Motor Circuit": {
+   "1": "Madgwick",
+   "2": "Fordwater",
+   "4": "St Mary's",
+   "5": "Lavant",
+   "8": "Woodcote",
+   "9": "the chicane"
+  },
+  "Watkins Glen Long Course": {
+   "1": "the Ninety",
+   "5": "the Bus Stop",
+   "6": "the Bus Stop",
+   "7": "the Bus Stop",
+   "8": "the Bus Stop",
+   "9": "the Carousel",
+   "11": "the Toe",
+   "12": "the Heel"
+  },
+  "24 Heures du Mans Racing Circuit": {
+   "2": "the Dunlop chicane",
+   "3": "the Dunlop chicane",
+   "8": "Tertre Rouge",
+   "11": "the first Mulsanne chicane",
+   "12": "the first Mulsanne chicane",
+   "13": "the first Mulsanne chicane",
+   "14": "the second Mulsanne chicane",
+   "15": "the second Mulsanne chicane",
+   "16": "the second Mulsanne chicane",
+   "19": "Mulsanne Corner",
+   "23": "Indianapolis",
+   "24": "Arnage",
+   "26": "the Porsche Curves",
+   "35": "the Ford chicane",
+   "36": "the Ford chicane",
+   "37": "the Ford chicane",
+   "38": "the Ford chicane"
+  },
+  "SUGO International Racing Course": {
+   "4": "the hairpin",
+   "7": "the Hi-Point corner",
+   "8": "the Rainbow corner",
+   "9": "the Backstretch corner",
+   "10": "the Horseback corner",
+   "11": "SP In",
+   "12": "SP Out",
+   "13": "110R",
+   "14": "the final corner"
+  },
+  "Daytona Road Course": {
+   "3": "the International Horseshoe",
+   "5": "the West Horseshoe",
+   "9": "the Bus Stop",
+   "10": "the Bus Stop"
+  },
+  "Red Bull Ring": {
+   "1": "the Niki Lauda turn",
+   "9": "the Jochen Rindt turn"
+  },
+  "Nurburgring Nordschleife": {
+   "3": "Hatzenbachbogen",
+   "6": "Hatzenbach",
+   "9": "Hocheichen",
+   "14": "Quiddelbacher Höhe",
+   "15": "Flugplatz",
+   "16": "Kottenborn",
+   "17": "Schwedenkreuz",
+   "18": "Aremberg",
+   "20": "Fuchsröhre",
+   "24": "Adenauer Forst",
+   "26": "the first part of Metzgesfeld",
+   "27": "the second part of Metzgesfeld",
+   "29": "Kallenhard",
+   "30": "Spiegelkurve",
+   "34": "Wehrseifen",
+   "37": "Breidscheid",
+   "39": "Ex-Mühle",
+   "40": "Lauda-Links",
+   "41": "Bergwerk",
+   "43": "Kesselchen",
+   "44": "Klostertal",
+   "45": "Mutkurve",
+   "47": "Steilstrecke",
+   "48": "the Karussell",
+   "55": "Hohe Acht",
+   "57": "Hedwigshöhe",
+   "58": "Wippermann",
+   "61": "Eschbach",
+   "64": "Brünnchen",
+   "65": "Eiskurve",
+   "69": "the first part of Pflanzgarten",
+   "71": "the second part of Pflanzgarten",
+   "74": "the Stefan Bellof S",
+   "78": "Schwalbenschwanz",
+   "79": "the mini Karussell",
+   "81": "Galgenkopf",
+   "83": "Antoniusbuche",
+   "85": "Tiergarten",
+   "87": "the Hohenrain chicane"
+  }
+ },
+ "corners": {
+  "WeatherTech Raceway Laguna Seca": {
+   "1": 150,
+   "2": 400,
+   "3": 770,
+   "4": 1050,
+   "5": 1580,
+   "6": 2080,
+   "8": 2460,
+   "9": 2760,
+   "10": 3080,
+   "11": 3330
+  }
+ }
+}

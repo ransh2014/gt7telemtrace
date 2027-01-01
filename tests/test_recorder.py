@@ -5,10 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from gt7telem import dashboard
-from gt7telem import udp as telem
 from gt7telem.core import live
 from gt7telem.core import recorder as rec
+from gt7telem.core import udp as telem
+from gt7telem.windows import dashboard
 
 
 def packets(laps=3, per_lap=140, start_lap=1, total_laps=0):
@@ -160,3 +160,41 @@ def test_tyre_alert_rule_matches_the_dashboard():
     assert live.tyre_alerts([90, 101, 80, 80]) == (True, False)
     assert live.tyre_alerts([90, 70, 59, 80]) == (False, True)
     assert live.tyre_alerts([80, 80, 80, 80]) == (False, False)
+
+
+def _race(n_laps=2, finish=True, times=(84614, 82705), step=0.05, per=60, pos=(5, 3)):
+    from gt7telem.core import recorder as rc
+    s, now, last = rc.Session(), 0.0, -1
+    rc.race_begin(s, 0.0)
+    for n in range(1, n_laps + 1):
+        for i in range(per):
+            d = {"lap_number": n, "speed_kmh": 150.0, "track_position": i * 10.0, "last_lap_ms": last, "current_position": pos[n - 1]}
+            rc.race_step(s, d, now, 30, lambda _m: None, lambda: None)
+            now += step
+        last = times[n - 1]
+    end = {"lap_number": n_laps + 1, "speed_kmh": 150.0, "last_lap_ms": last, "current_position": pos[-1]}
+    rc.race_flag(s, end if finish else {**end, "race_abandoned": True}, now)
+    return rc.race_end(s)
+
+
+def test_the_last_race_lap_counts_and_uses_the_games_own_times():
+    from gt7telem.analysis import race_charts as rch
+    from gt7telem.core import recorder as rc
+    from gt7telem.raceeng.data import laps_from_samples
+    samples = _race()
+    _d, df = rch.load_race_data({"samples": samples})
+    assert [(s["lap"], s["complete"], s["time_s"]) for s in rch.lap_split_stats(df)] == [(1, True, 84.614), (2, True, 82.705)]
+    assert [lp.time_s for lp in laps_from_samples(samples)] == [84.614, 82.705]
+    assert rc.laps_driven(samples) == 2 and len(rch.live_positions(df)) == len(df)
+    stats = rch.build_stats({}, df)
+    assert stats["Laps"] == "2" and stats["Best Lap"] == "1:22.705"
+
+
+def test_an_abandoned_race_and_an_old_file_still_read_the_old_way():
+    from gt7telem.analysis import race_charts as rch
+    samples = _race(finish=False)
+    _d, df = rch.load_race_data({"samples": samples})
+    assert [s["complete"] for s in rch.lap_split_stats(df)] == [True, False]
+    old = [{k: v for k, v in s.items() if k != "last_lap_ms"} for s in _race()]
+    _d, df = rch.load_race_data({"samples": old})
+    assert [round(s["time_s"], 2) for s in rch.lap_split_stats(df)] == [3.0, 3.0]

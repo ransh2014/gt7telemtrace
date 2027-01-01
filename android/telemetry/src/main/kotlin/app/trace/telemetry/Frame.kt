@@ -32,6 +32,7 @@ class Frame(val n: Int) {
     /** Stable sort by a numeric column. */
     fun sortedBy(col: String): Frame {
         val c = this[col]
+        if ((1 until n).all { c[it - 1].compareTo(c[it]) <= 0 }) return this      // a recording is in order already: no second copy
         val idx = (0 until n).sortedWith { a, b -> c[a].compareTo(c[b]) }.toIntArray()
         return take(idx)
     }

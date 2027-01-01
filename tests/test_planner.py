@@ -1,7 +1,7 @@
 from test_coach import _costly
 from test_corners import _lap
 
-from gt7telem import planner
+from gt7telem.analysis import planner
 
 
 def _session():

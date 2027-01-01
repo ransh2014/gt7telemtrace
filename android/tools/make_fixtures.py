@@ -1,7 +1,7 @@
 """Builds golden test packets for the Kotlin telemetry core.
 
 Each packet is encrypted with the exact key/IV derivation udp._decrypt uses,
-then decrypted and parsed by the REAL gt7telem.udp module, in sequence (the parser
+then decrypted and parsed by the REAL gt7telem.core.udp module, in sequence (the parser
 is stateful: heading, distance, steering calibration). The ciphertext and the
 parsed result are written to fixtures.json, and the Kotlin tests must reproduce
 the parsed result from the ciphertext exactly.
@@ -14,7 +14,7 @@ import struct
 import sys
 
 sys.path.insert(0, "src")
-from gt7telem import udp  # noqa: E402
+from gt7telem.core import udp  # noqa: E402
 
 MAGIC = 0x47375330
 KEY = b"Simulator Interface Packet GT7 ver 0.0"[:32]

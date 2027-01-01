@@ -23,6 +23,9 @@ class Slot(val file: File?, val lap: LapFile, val tag: String? = null) {
 
 /** Lap Analyst state: lap A / B, overlay laps, the chart group and the saved-lap index. */
 class LapController(val lapsDir: File) {
+    val book = LapBook(lapsDir)
+    var stars by mutableStateOf<Set<String>>(emptySet())
+    var recent by mutableStateOf<List<LapBook.Recent>>(emptyList())
     var rows by mutableStateOf<List<LapIndex.Row>>(emptyList())
     var a by mutableStateOf<Slot?>(null)
     var b by mutableStateOf<Slot?>(null)
@@ -55,14 +58,18 @@ class LapController(val lapsDir: File) {
 
     private fun newA() { top10Gen++; top10 = null; consensus = null }
 
-    suspend fun refresh() { rows = withContext(Dispatchers.IO) { LapIndex.scanPicker(lapsDir) } }
+    suspend fun refresh() {
+        withContext(Dispatchers.IO) { Triple(LapIndex.scanPicker(lapsDir), book.stars(), book.recent()) }.let { rows = it.first; stars = it.second; recent = it.third }
+    }
+    suspend fun star(id: String) { withContext(Dispatchers.IO) { book.setStar(id, id !in stars) }; stars = withContext(Dispatchers.IO) { book.stars() } }
+    private suspend fun opened(f: File) { recent = withContext(Dispatchers.IO) { book.addRecent(f); book.recent() } }
 
     private suspend fun loadFile(f: File): Slot? = withContext(Dispatchers.IO) {
         try { Slot(f, LapLoader.load(f)) } catch (e: Exception) { error = "${f.name}: ${e.message}"; null }
     }
 
-    suspend fun setA(f: File) { busy = true; loadFile(f)?.let { a = it; newA(); epoch++ }; busy = false }
-    suspend fun setB(f: File) { busy = true; loadFile(f)?.let { b = it; epoch++ }; busy = false }
+    suspend fun setA(f: File) { busy = true; loadFile(f)?.let { a = it; newA(); epoch++; opened(f) }; busy = false }
+    suspend fun setB(f: File) { busy = true; loadFile(f)?.let { b = it; epoch++; opened(f) }; busy = false }
     fun clearB() { b = null; epoch++ }
 
     suspend fun addExtra(f: File, colors: List<Color>) {

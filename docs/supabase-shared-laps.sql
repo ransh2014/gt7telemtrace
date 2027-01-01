@@ -13,7 +13,7 @@
 --
 -- Links are unlisted: ids are random (80 bits) and there is no list/search function.
 --
--- The payload is a gzip of a small JSON document (format v1, see src/gt7telem/sharelink.py), sent base64-encoded.
+-- The payload is a gzip of a small JSON document (format v1, see src/gt7telem/online/sharelink.py), sent base64-encoded.
 -- Postgres can't look inside a gzip, so the server checks what it can see: the gzip magic bytes, the size cap,
 -- and the sample count / lap time the client declares.  The viewer page (lap.html) re-checks everything after it
 -- decompresses and treats all of it as untrusted text.

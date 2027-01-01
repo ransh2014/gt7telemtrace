@@ -6,7 +6,7 @@ coverage at all despite that.
 """
 import pytest
 
-from gt7telem.udp import sanitize
+from gt7telem.core.udp import sanitize
 
 
 @pytest.mark.parametrize("raw,expected", [

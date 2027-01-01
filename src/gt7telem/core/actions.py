@@ -12,8 +12,10 @@ import json
 import os
 from pathlib import Path
 
-from .. import auth, dyno, lapclean, leaderboard, sharelink
 from .. import config as runtime_config
+from ..analysis import dyno
+from ..laps import lapclean
+from ..online import auth, leaderboard, sharelink
 
 # ── notes ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -60,7 +62,7 @@ def chart_png(kind: str, name: str, df, dfb=None, **ctx) -> bytes:
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
 
-    from .. import lap_charts, race_charts
+    from ..analysis import lap_charts, race_charts
     from . import registry
     mod = lap_charts if kind == "lap" else race_charts
     fn, size = registry.lap_group(name) if kind == "lap" else registry.race_group(name)
@@ -68,7 +70,7 @@ def chart_png(kind: str, name: str, df, dfb=None, **ctx) -> bytes:
     FigureCanvasAgg(fig)
     if kind == "lap" and name == "Consensus":
         fn(fig, df, dfb, ctx.get("consensus"))
-    elif kind == "lap" and name == "Theoretical":
+    elif kind == "lap" and name in registry.POOL_GROUPS:
         fn(fig, df, dfb, ctx.get("pool"))
     elif kind == "lap" and name == "Inputs" and ctx.get("extra"):
         fn(fig, df, dfb, ctx["extra"])
@@ -88,7 +90,7 @@ def export_chart_html(path, kind, name, df, dfb=None, **ctx):
 
 
 def export_csv(df, path):
-    from .. import lap_charts
+    from ..analysis import lap_charts
     lap_charts.export_csv(df, path)
     return Path(path)
 
@@ -96,21 +98,21 @@ def export_csv(df, path):
 def export_motec(df, data, path):
     """Write the lap as a MoTeC i2 .ld file; returns the motec.Report (what went in, what was skipped).
     Raises ValueError for a lap that is too short to export."""
-    from .. import motec
+    from ..analysis import motec
     return motec.write(path, df, data or {}, driver=str(runtime_config.PSN_NAME or ""))
 
 
 def video_ffmpeg():
     """The ffmpeg program for the video overlay (FFMPEG_PATH setting, else PATH), or None: then the tool is greyed out
     with videosync.INSTALL_HINT in both front ends."""
-    from .. import videosync
+    from ..analysis import videosync
     return videosync.configured_ffmpeg()
 
 
 def make_video_job(df, ref_df, video, out, sync_s, offset_s=0.0):
     """An ExportJob for Lap A (and the reference lap, if any) on `video`. Call .run() from a worker thread; .cancel() stops it.
     Raises ValueError (no ffmpeg, unreadable video or lap)."""
-    from .. import videosync
+    from ..analysis import videosync
     ff = video_ffmpeg()
     if not ff:
         raise ValueError(videosync.INSTALL_HINT)
@@ -120,7 +122,7 @@ def make_video_job(df, ref_df, video, out, sync_s, offset_s=0.0):
 
 def video_preview(df, ref_df, video, sync_s, offset_s=0.0):
     """One frame at the sync point with the HUD drawn in (a Pillow image)."""
-    from .. import videosync
+    from ..analysis import videosync
     ff = video_ffmpeg()
     if not ff:
         raise ValueError(videosync.INSTALL_HINT)
@@ -128,13 +130,13 @@ def video_preview(df, ref_df, video, sync_s, offset_s=0.0):
 
 
 def export_lap_card(data, df, path):
-    from .. import lap_charts
+    from ..analysis import lap_charts
     Path(path).write_bytes(lap_charts.lap_card_png(data, df))
     return Path(path)
 
 
 def export_race_card(data, df, path):
-    from .. import race_charts
+    from ..analysis import race_charts
     Path(path).write_bytes(race_charts.race_card_png(data, df))
     return Path(path)
 
@@ -314,7 +316,8 @@ THEORY_MAX_LAPS = 10
 def saved_theory_laps(data_a: dict, path_a, folder=None, limit: int = THEORY_MAX_LAPS) -> list:
     """[(label, frame)] for the fastest saved laps on Lap A's car and track (each file is a full parse: call from a
     worker thread)."""
-    from .. import lap_charts, records
+    from ..analysis import lap_charts
+    from ..laps import records
     folder = folder if folder is not None else runtime_config.load().get("LAPS_FOLDER")
     found = []
     for row in lap_charts.theory_candidates(records.scan_laps(folder), dict(data_a), path_a, limit):
@@ -332,3 +335,54 @@ def theory_pool(df_a, df_b, extra, disk) -> list:
     if df_b is not None:
         pool.append(("Lap B", df_b))
     return pool + list(extra or []) + list(disk or [])
+
+
+# ── reference-lap import ─────────────────────────────────────────────────────────────────────────────────────────
+def import_reference(lap_path, laps_folder=None, track: str = "", car: str = "", replace: bool = True) -> tuple[bool, str]:
+    """Make a saved lap file (yours, a friend's, a coach's, a pro's) the reference lap for its car and track, the lap the
+    Dashboard's live delta, the driving coach and the Race Analyst's corner baseline compare against.
+
+    `track` and `car` default to the ones recorded in the file. The previous reference is kept next to it as
+    reference_<car>.previous.json. Returns (ok, message). Note the Dashboard still replaces the reference whenever you
+    drive a faster lap on that car and track, so an imported lap stays only until you beat it."""
+    from . import recorder as rec
+    from . import udp as telem
+
+    try:
+        with open(lap_path, encoding="utf-8-sig") as f:
+            data = json.load(f)
+    except (OSError, ValueError) as e:
+        return False, f"Couldn't read that file: {e}"
+    if not isinstance(data, dict) or not isinstance(data.get("samples"), list):
+        return False, "That is not a TRACE lap file (it has no samples)."
+    if data.get("incomplete"):
+        return False, "That lap is incomplete; a reference must be a full lap."
+    if not leaderboard.is_current_era(data):
+        return False, "That lap is from before GT7's current physics, so its times can't be compared with new laps."
+    samples = [x for x in data["samples"] if isinstance(x, dict)]
+    if len(samples) < 20 or not all(("track_position" in x and "t" in x) for x in samples[:20]):
+        return False, "That lap has too few samples, or no position and time data, to compare against."
+    try:
+        lap_s = float(data.get("lap_time_s") or 0)
+    except (TypeError, ValueError):
+        lap_s = 0.0
+    if lap_s <= 0:
+        return False, "That lap has no valid lap time."
+    trk = telem.sanitize(track or str(data.get("track") or ""))
+    car_safe = telem.sanitize(car or str(data.get("car") or ""))
+    if not trk or trk == "unknown_track" or not car_safe or car_safe == "unknown":
+        return False, "Say which track and car this lap is for (the file doesn't name them)."
+    folder = Path(laps_folder or runtime_config.load().get("LAPS_FOLDER"))
+    dest = rec.reference_path(folder, trk, car_safe)
+    if dest.exists():
+        if not replace:
+            return False, f"A reference already exists for {car_safe} at {trk}."
+        try:
+            os.replace(dest, dest.with_name(f"reference_{car_safe}.previous.json"))
+        except OSError as e:
+            return False, f"Couldn't keep the old reference: {e}"
+    out = dict(data)
+    out["track"], out["car"] = trk, car_safe
+    if rec.save_json(dest, out, "reference lap", lambda m: None, fallback=False) is None:
+        return False, "Couldn't write the reference lap."
+    return True, f"Reference for {car_safe} at {trk} is now {lap_s:.3f} s ({Path(lap_path).name})."

@@ -8,7 +8,7 @@
 #   * data files TRACE never loads (matplotlib sample data, PDF/PS fonts, math fonts, Tcl timezone and locale data);
 #   * optional Pillow codecs (AVIF, WebP, colour management) that Pillow loads only on demand, inside try/except.
 # Not used, on purpose: UPX or any other exe packer (antivirus false positives, Microsoft Store certification).
-# TRACE's own fonts (gt7telem/fonts) are always kept.
+# TRACE's own fonts (gt7telem/look/fonts) are always kept.
 import os
 import sys
 
@@ -38,7 +38,7 @@ EXCLUDES = [
     # Tk / stdlib test suites and dev tools
     "test", "tkinter.test", "tkinter.tix", "idlelib", "turtle", "turtledemo", "lib2to3", "pydoc", "pydoc_data",
     "doctest", "pdb", "ensurepip",   # (unittest stays: pyparsing.testing, used by matplotlib, imports it)
-    "venv", "distutils", "setuptools", "pkg_resources", "pip",
+    "venv", "setuptools", "pkg_resources", "pip",
     # numpy / pandas extras (TRACE uses plain arrays and DataFrames; no Fortran, no testing helpers, no SQL/Excel)
     "numpy.f2py", "numpy.distutils", "numpy.tests", "numpy._pyinstaller",
     "pandas.tests", "pandas.conftest",   # (pandas._testing / numpy.testing stay: `import pandas` loads them)
@@ -49,7 +49,7 @@ EXCLUDES = [
     # Pillow: only what matplotlib needs for PNG (Image, PngImagePlugin, ImageTk, features). AVIF / WebP / CMS
     # plugins import their C module inside try/except, so leaving them out just marks those formats unsupported.
     "PIL._avif", "PIL.AvifImagePlugin", "PIL._webp", "PIL.WebPImagePlugin", "PIL.ImageCms", "PIL._imagingcms",
-    "PIL.ImageQt", "PIL.ImageShow", "PIL.ImageGrab",
+    "PIL.ImageQt", "PIL.ImageShow",          # (ImageGrab stays: the Dashboard's Screenshot button)
     # pycryptodome: TRACE uses only Crypto.Cipher.AES (GCM, config.py) and Crypto.Cipher.Salsa20 (udp.py)
     "Crypto.PublicKey", "Crypto.Signature", "Crypto.Protocol", "Crypto.Math", "Crypto.IO", "Crypto.SelfTest",
 ]
@@ -88,7 +88,10 @@ a = Analysis(
     datas=[
         (os.path.join(PKG_DIR, "car_ids.csv"), "gt7telem"),
         (os.path.join(PKG_DIR, "course_ids.csv"), "gt7telem"),
-        (os.path.join(PKG_DIR, "fonts"), "gt7telem/fonts"),   # every TRACE font + OFL.txt, untouched
+        (os.path.join(PKG_DIR, "sound", "*.wav"), "gt7telem/sound"),
+        (os.path.join(PKG_DIR, "data", "track_shapes.json.gz"), "gt7telem/data"),
+        (os.path.join(PKG_DIR, "data", "demo_laps.json.gz"), "gt7telem/data"),
+        (os.path.join(PKG_DIR, "look", "fonts"), "gt7telem/look/fonts"),   # every TRACE font + OFL.txt, untouched
     ] + collect_data_files("textual") + collect_data_files("textual_plotext") + collect_data_files("plotext"),
     # the terminal edition (gt7telem/tui): Textual loads its .tcss styles and widgets by name, so keep all of it
     hiddenimports=(collect_submodules("websockets") + collect_submodules("textual")

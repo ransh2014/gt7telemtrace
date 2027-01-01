@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from gt7telem import udp
+from gt7telem.core import udp
 
 
 @pytest.fixture
@@ -207,7 +207,7 @@ def test_discovery_returns_the_first_console_that_answers(monkeypatch):
 # ── Race Analyst pit inference ─────────────────────────────────────────────
 def test_refuel_marks_pit_lane_section():
     pytest.importorskip("tkinter")
-    from gt7telem.race_analyst import _infer_pit_flag
+    from gt7telem.windows.race_analyst import _infer_pit_flag
     speed = [200, 200, 70, 60, 0, 0, 60, 70, 200, 200]
     fuel  = [50, 49.9, 49.8, 49.8, 49.8, 90, 90, 90, 89.9, 89.8]
     flag = _infer_pit_flag(pd.DataFrame({"speed_kmh": speed, "fuel_remaining": fuel}))
@@ -216,7 +216,7 @@ def test_refuel_marks_pit_lane_section():
 
 def test_no_refuel_no_pit():
     pytest.importorskip("tkinter")
-    from gt7telem.race_analyst import _infer_pit_flag
+    from gt7telem.windows.race_analyst import _infer_pit_flag
     df = pd.DataFrame({"speed_kmh": np.full(20, 50.0), "fuel_remaining": np.linspace(50, 40, 20)})
     assert _infer_pit_flag(df).sum() == 0
 
@@ -225,7 +225,7 @@ def test_partial_last_lap_is_not_the_best_lap():
     """A recording stopped mid-lap (or ended on the cool-down lap) left a
     short final segment that became "Best Lap" and skewed the average."""
     pytest.importorskip("tkinter")
-    from gt7telem.race_analyst import build_stats, lap_split_stats
+    from gt7telem.windows.race_analyst import build_stats, lap_split_stats
     hz = 10
     laps = [1] * 950 + [2] * 950 + [3] * 150          # lap 3 stopped after 15 s
     n = len(laps)
@@ -385,7 +385,7 @@ def test_ev_battery_is_tracked_like_fuel():
 
 # ── Race Analyst: fuel per lap from a recording ───────────────────────────────
 def test_race_fuel_per_lap_skips_refuel_laps_and_the_partial_lap():
-    from gt7telem.race_analyst import fuel_per_lap_stats
+    from gt7telem.windows.race_analyst import fuel_per_lap_stats
     rows, fuel, t = [], 100.0, 0.0
     for lap in range(1, 6):
         for k in range(10):
@@ -402,7 +402,7 @@ def test_race_fuel_per_lap_skips_refuel_laps_and_the_partial_lap():
 
 # ── Lap Analyst: shareable lap card ───────────────────────────────────────────
 def _card_lap(n=300, gps=True):
-    from gt7telem.lap_analyst import load_lap_data
+    from gt7telem.windows.lap_analyst import load_lap_data
     th = np.linspace(0, 2 * np.pi, n)
     x, z = 400 * np.cos(th), 250 * np.sin(th)
     dist = np.concatenate([[0], np.cumsum(np.hypot(np.diff(x), np.diff(z)))])
@@ -424,7 +424,7 @@ def test_lap_card_is_a_1200x630_png(gps):
 
     from PIL import Image
 
-    from gt7telem.lap_analyst import lap_card_png
+    from gt7telem.windows.lap_analyst import lap_card_png
     data, df = _card_lap(gps=gps)
     png = lap_card_png(data, df)
     assert png[:8] == b"\x89PNG\r\n\x1a\n"
@@ -432,7 +432,7 @@ def test_lap_card_is_a_1200x630_png(gps):
 
 
 def test_lap_card_for_a_ghost_lap_with_only_the_compact_fields():
-    from gt7telem.lap_analyst import lap_card_png, load_lap_data
+    from gt7telem.windows.lap_analyst import lap_card_png, load_lap_data
     samples = [dict(track_position=float(i * 5), speed_kmh=120.0 + i % 40, throttle=0.5, brake=0.0,
                     steering=0.0, gear=3, t=i * 0.1) for i in range(200)]
     data, df = load_lap_data({"car": "Ghost Car", "track": "somewhere", "lap_time_s": 99.9, "samples": samples})

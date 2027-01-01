@@ -8,7 +8,9 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from gt7telem import config, dashboard, ghost, leaderboard
+from gt7telem import config
+from gt7telem.online import ghost, leaderboard
+from gt7telem.windows import dashboard
 
 
 def _samples(length=3000.0, n=300, kmh=180.0, shuffle=False):

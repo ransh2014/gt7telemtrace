@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 from test_corners import APEXES, _lap
 
-from gt7telem import coach
+from gt7telem.analysis import coach
 
 
 def _costly(df, lo, hi, k=0.8):

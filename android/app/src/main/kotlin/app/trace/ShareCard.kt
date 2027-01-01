@@ -64,7 +64,7 @@ object ShareCard {
         val xs = if (hasPos) pos else DoubleArray(n) { it.toDouble() }
         val order = (0 until n).sortedBy { xs[it] }
         val spd = df["speed_kmh"]
-        val chart = CardChart("speed round the lap", false, DoubleArray(n) { xs[order[it]] }, DoubleArray(n) { spd[order[it]] }, "km/h")
+        val chart = CardChart("speed round the lap", false, DoubleArray(n) { xs[order[it]] }, DoubleArray(n) { Units.speed(spd[order[it]]) }, Units.speedUnit)
         var map: CardMap? = null
         if (!df.compact && df.has("world_x") && df.has("world_z") && n > 2 && std1(df["world_x"]) > 1 && std1(df["world_z"]) > 1)
             map = CardMap(df["world_x"], df["world_z"], spd)
@@ -74,7 +74,7 @@ object ShareCard {
             meta.s("track_display") ?: (meta.s("track") ?: "unknown track").replace("_", " "),
             if (LapMath.isCurrentEra(meta)) "" else "pre-${TraceUtil.PHYSICS_ERA} physics",
             "LAP TIME", big,
-            listOf("TOP SPEED" to (if (top > 0) fixed(top, 0) + " km/h" else "--"), "FUEL USED" to (LapMath.lapFuelUsed(df) ?: "--")),
+            listOf("TOP SPEED" to (if (top > 0) fixed(Units.speed(top), 0) + " " + Units.speedUnit else "--"), "FUEL USED" to (LapMath.lapFuelUsed(df) ?: "--")),
             chart, map,
         )
     }
@@ -85,7 +85,8 @@ object ShareCard {
         val done = splits.filter { it.complete && it.timeS > 1 }
         val times = DoubleArray(done.size) { done[it].timeS }
         var best: Int? = null
-        for (i in times.indices) if (best == null || times[i] < times[best!!]) best = i
+        val whole = times.indices.filter { done[it].full }.ifEmpty { times.indices.toList() }
+        for (i in whole) if (best == null || times[i] < times[best!!]) best = i
         val date = try {
             val src = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).apply { isLenient = false }
             SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH).format(src.parse((meta["recorded_at"]?.toString() ?: "").take(15))!!)
@@ -108,7 +109,7 @@ object ShareCard {
             meta.s("track_display") ?: (meta.s("track") ?: "unknown track").replace("_", " "),
             if (LapMath.isCurrentEra(meta)) "" else "pre-${TraceUtil.PHYSICS_ERA} physics",
             "BEST LAP", if (bi != null) LapMath.fmtTime(times[bi], 2) else "--:--.--",
-            listOf("LAPS" to "${done.size}", "TOP SPEED" to (if (top > 0) fixed(top, 0) + " km/h" else "--")),
+            listOf("LAPS" to "${done.size}", "TOP SPEED" to (if (top > 0) fixed(Units.speed(top), 0) + " " + Units.speedUnit else "--")),
             CardChart("lap times  -  best lap highlighted", true, DoubleArray(done.size) { done[it].lap.toDouble() }, times, best = best),
             map,
         )
@@ -291,6 +292,107 @@ object ShareCard {
         try { c.trackMap(f, spec) } catch (e: Exception) { }
         c.txt("gt7trace.netlify.app  -  made with TRACE", W / 2f, 1885f, 24f, DIM, f, align = Paint.Align.CENTER)
         return bmp
+    }
+
+    // ── a review, and a car's page (share_card.render_review, garage.render_card), square for a phone ─────────────
+    private const val S = 1080
+    private const val EDGE = 60f
+
+    private fun wrap(s: String, size: Float, maxW: Float, f: CardFonts, bold: Boolean, max: Int): List<String> {
+        val out = ArrayList<String>()
+        var line = ""
+        for (word in s.split(" ")) {
+            val next = if (line.isEmpty()) word else "$line $word"
+            if (line.isNotEmpty() && measure(next, size, f, bold) > maxW) { out.add(line); line = word } else line = next
+        }
+        if (line.isNotEmpty()) out.add(line)
+        return if (out.size <= max) out else out.take(max - 1) + (out[max - 1] + "...")
+    }
+
+    /** Draws wrapped text from the first line's middle and returns the middle of the next line. */
+    private fun Canvas.para(s: String, y: Float, size: Float, color: Int, f: CardFonts, bold: Boolean = false, max: Int = 2, x: Float = EDGE, maxW: Float = S - 2 * EDGE): Float {
+        var at = y
+        for (l in wrap(s, size, maxW, f, bold, max)) { txt(l, x, at, size, color, f, bold); at += size * 1.4f }
+        return at
+    }
+
+    private fun encode(bmp: Bitmap): ByteArray {
+        val out = ByteArrayOutputStream()
+        bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        bmp.recycle()
+        return out.toByteArray()
+    }
+
+    fun reviewPng(r: Reviews.Review, f: CardFonts): ByteArray {
+        val ranks = listOf(col(0xe2455a), col(0xc9a24b), CYAN)
+        val m = r.map
+        val h = if (m == null) 1080 else 1500
+        val bmp = Bitmap.createBitmap(S, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(BG)
+        c.txt("TRACE", EDGE, 80f, 56f, CYAN, f, true)
+        c.txt(r.whenText, S - EDGE, 80f, 28f, DIM, f, align = Paint.Align.RIGHT)
+        val room = S - 2 * EDGE
+        c.txt(r.car, EDGE, 160f, fit(r.car, 36f, room, f, true), FG, f, true)
+        c.txt(r.track, EDGE, 208f, fit(r.track, 30f, room, f, false), DIM, f)
+        c.txt(r.big, EDGE, 320f, 130f, FG, f, true)
+        var y = c.para(r.headline, 425f, 38f, if ("quicker" in r.headline) GREEN else ranks[1], f, true) + 24f
+        for ((i, item) in r.items.take(3).withIndex()) {
+            c.txt(item.title, EDGE, y, 36f, ranks[i], f, true)
+            c.txt(item.cost, S - EDGE, y, 36f, ranks[i], f, true, Paint.Align.RIGHT)
+            y = c.para(Units.text(item.text), y + 44f, 26f, DIM, f) + 20f
+        }
+        if (r.items.isEmpty()) y = c.para(r.good.ifEmpty { r.line }, y, 32f, DIM, f, max = 3) + 20f
+        if (r.fix.isNotEmpty()) {
+            c.txt("NEXT TIME", EDGE, y, 24f, DIM, f, true)
+            y = c.para(Units.text(r.fix), y + 42f, 30f, FG, f, true) + 10f
+        }
+        if (m != null) {
+            val top = y
+            val bottom = h - 90f
+            val x0 = m.x.min(); val z0 = m.z.min()
+            val dx = max(1.0, m.x.max() - x0); val dz = max(1.0, m.z.max() - z0)
+            val k = min((room - 30) / dx, (bottom - top - 30) / dz)
+            val ox = (S - k * dx) / 2; val oz = top + (bottom - top - k * dz) / 2
+            fun line(x: DoubleArray, z: DoubleArray, color: Int, w: Float) {
+                val path = Path()
+                for (i in x.indices) { val px = (ox + (x[i] - x0) * k).toFloat(); val pz = (oz + (z[i] - z0) * k).toFloat(); if (i == 0) path.moveTo(px, pz) else path.lineTo(px, pz) }
+                c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.STROKE; strokeWidth = w; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND })
+            }
+            line(m.x, m.z, col(0x3a3a40), 9f)
+            for ((i, part) in m.parts.take(3).withIndex()) line(part.first, part.second, ranks[i], 15f)
+        }
+        c.txt("gt7trace.netlify.app", S - EDGE, h - 40f, 24f, DIM, f, align = Paint.Align.RIGHT)
+        return encode(bmp)
+    }
+
+    fun garagePng(car: Garage.Car, photo: Bitmap?, f: CardFonts): ByteArray {
+        val h = 1350
+        val bmp = Bitmap.createBitmap(S, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(BG)
+        var y = 80f
+        if (photo != null) {
+            c.drawBitmap(photo, null, android.graphics.RectF(0f, 0f, S.toFloat(), 608f), Paint(Paint.FILTER_BITMAP_FLAG))
+            y = 660f
+        }
+        c.txt("TRACE GARAGE", EDGE, y, 30f, CYAN, f, true)
+        c.txt(car.tier.uppercase(), S - EDGE, y, 30f, col(0xc9a24b), f, true, Paint.Align.RIGHT)
+        y = c.para(car.car, y + 75f, 48f, FG, f, true) + 40f
+        val n = java.text.NumberFormat.getIntegerInstance(Locale.ENGLISH)
+        for ((i, v) in listOf(n.format(car.km) to "KM", n.format(car.laps.toLong()) to "LAPS", "${car.tracks.size}" to "TRACKS", "${car.races}" to "RACES").withIndex()) {
+            c.txt(v.first, EDGE + i * 240f, y, 48f, FG, f, true)
+            c.txt(v.second, EDGE + i * 240f, y + 46f, 22f, DIM, f)
+        }
+        y += 115f
+        for (t in car.tracks.filter { it.best != null }.take(3)) {
+            c.txt(t.track, EDGE, y, fit(t.track, 28f, 680f, f, false), DIM, f)
+            c.txt(LapMath.fmtTime(t.best!!), S - EDGE, y, 30f, GREEN, f, true, Paint.Align.RIGHT)
+            y += 48f
+        }
+        c.para(car.story, y + 24f, 27f, FG, f, max = 6)
+        c.txt("gt7trace.netlify.app", S - EDGE, h - 40f, 24f, DIM, f, align = Paint.Align.RIGHT)
+        return encode(bmp)
     }
 
     fun png(spec: CardSpec, f: CardFonts): ByteArray {

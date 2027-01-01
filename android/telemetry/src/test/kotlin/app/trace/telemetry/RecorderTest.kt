@@ -44,6 +44,23 @@ class RecorderTest {
         assertNotNull(d)
     }
 
+    /** The lap that ends the race counts, and lap times are the game's own. */
+    @Test fun lastRaceLapCounts() {
+        val dir = Files.createTempDirectory("race").toFile()
+        var t = 0.0
+        val r = Recorder(dir, {}, { t })
+        val ctx = Recorder.Ctx("T", "C", listOf(3.6))
+        r.recordRate = 60
+        r.startRace()
+        for (lap in 1..2) for (i in 0 until 60) { t += 0.02; r.tick(pkt(lap, i * 3.0, lastMs = if (lap == 1) -1 else 84614) + ("current_position" to 6 - lap), true, ctx) }
+        t += 0.02
+        r.onRaceEnd(ctx, pkt(3, 0.0, lastMs = 82705) + ("current_position" to 4))
+        val race = RaceLoader.load(dir.walkTopDown().first { it.name.startsWith("race_") })
+        assertEquals(listOf(84.614, 82.705), RaceLoader.lapSplitStats(race.frame).map { it.timeS })
+        assertTrue(RaceLoader.lapSplitStats(race.frame).all { it.complete } && RaceLoader.positionIsLive(race.frame))
+        assertEquals(2, r.sessionSummary.last().getInt("laps"))
+    }
+
     @Test fun sanitizeMatchesPython() {
         assertEquals("honda_civic_si_87", TraceUtil.sanitize("Honda Civic SI '87"))
         assertEquals("unknown", TraceUtil.sanitize("..."))

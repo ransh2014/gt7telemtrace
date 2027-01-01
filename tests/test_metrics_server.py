@@ -11,7 +11,7 @@ import urllib.request
 
 import pytest
 
-from gt7telem import metrics_server
+from gt7telem.web import metrics_server
 
 
 def _free_port():

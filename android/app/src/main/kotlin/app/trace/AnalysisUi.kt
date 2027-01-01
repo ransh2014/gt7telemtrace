@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import app.trace.telemetry.AnalysisTools
 import app.trace.telemetry.Frame
 import app.trace.telemetry.RaceLoader
+import app.trace.telemetry.Units
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -30,7 +31,7 @@ import java.io.File
 fun ReportDialog(a: AP, title: String, text: String, onClose: () -> Unit) {
     AlertDialog(onDismissRequest = onClose, containerColor = a.bg,
         title = { Lbl(a, title, a.grn, 14, true) },
-        text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) { Lbl(a, text, a.fg, 12) } },
+        text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) { Lbl(a, Units.text(text), a.fg, 12) } },
         confirmButton = { TBtn(a, "Close", on = true) { onClose() } })
 }
 

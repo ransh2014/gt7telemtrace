@@ -16,9 +16,14 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 
 /** Holds everything the Live Dashboard (dashboard.App) keeps: telemetry, recorder, strategy, events, settings. */
-class LiveController(private val appCtx: Context) {
+class LiveController(private val appCtx: Context, private val demo: DemoLaps? = null) {
     private val prefs = appCtx.getSharedPreferences("trace", Context.MODE_PRIVATE)
     private val lock = Any()
+    init { Accent.name = prefs.getString("accent", "red") ?: "red" }
+    fun onAccent(v: String) { Accent.name = v; prefs.edit().putString("accent", v).apply() }
+    /** The demo has the screen: nothing here records, talks or changes until it is over. */
+    @Volatile var hold = false
+    init { TrackShape.source = { appCtx.assets.open("track_shapes.bin") } }
     val db = NameDb(read("car_ids.csv"), read("course_ids.csv"))
     val lapsDir = File(appCtx.getExternalFilesDir(null) ?: appCtx.filesDir, "laps")
 
@@ -55,13 +60,14 @@ class LiveController(private val appCtx: Context) {
     private var webQrUrl = ""
     private val autoLap = AutoLap()
     private val webUi = WebUiServer({ appCtx.assets.open("webui.html").readBytes() }, { appCtx.assets.open("webui_login.html").readBytes() },
-        File(appCtx.filesDir, "devices.json"), { appCtx.assets.open("overlay.html").readBytes() })
+        File(appCtx.filesDir, "devices.json"), { appCtx.assets.open("overlay.html").readBytes() }, { appCtx.assets.open("overlay_builder.html").readBytes() })
     var battWarn by mutableStateOf<Int?>(null)       // charge % shown on the red low-battery bar; null = hidden
     val alerts = Alerts(appCtx)
     private val battery = BatteryGuard()
     private var battNext = 0.0
     private var wake: PowerManager.WakeLock? = null
     private val announcer = AlertAnnouncer()
+    val engineer = RaceRadio(appCtx, lapsDir, { voiceOn }, { m -> say(m) })
     // corner coach (spoken before each coached corner) and the race engineer's pit calls; both obey VOICE ALERTS
     private val coachLock = Any()
     private val liveCoach = LiveCoach()
@@ -70,11 +76,51 @@ class LiveController(private val appCtx: Context) {
     private var radioLap: Int? = null
     private val metrics = MetricsServer()
     private var lastDebug = 0.0
+    // ── the MORE page: units, shift beep, new best sound, today's goal (all off to start with) ──
+    var imperial by mutableStateOf(prefs.getBoolean("imperial", false).also { Units.imperial = it })
+    @Volatile private var shiftNow = prefs.getBoolean("shift_beep", false)
+    var shiftOn by mutableStateOf(shiftNow)
+    var bestSound by mutableStateOf(prefs.getString("best_sound", "off") ?: "off")
+    var goal by mutableStateOf(prefs.getInt("goal_laps", 0))
+    var goalClean by mutableStateOf(prefs.getBoolean("goal_clean", true))
+    var goalN by mutableStateOf(0)
+    private var goalDay: java.time.LocalDate? = null
+    private val shift = ShiftBeep()
+    @Volatile private var shiftAt = 0
+    private var shiftCar = ""
+    fun onImperial(v: Boolean) { Units.imperial = v; imperial = v; pref("imperial", v) }
+    fun onShift(v: Boolean) { shiftOn = v; shiftNow = v; pref("shift_beep", v) }
+    private fun shiftBook() = try { org.json.JSONObject(prefs.getString("shift_rpm", "{}") ?: "{}") } catch (_: Exception) { org.json.JSONObject() }
+    /** The rpm you set for this car, 0 = GT7's own shift light. */
+    fun shiftRpm(c: String) = shiftBook().optInt(c.trim().lowercase(), 0)
+    fun setShiftRpm(c: String, rpm: Int) {
+        val b = shiftBook(); val k = c.trim().lowercase()
+        if (rpm > 0) b.put(k, rpm) else b.remove(k)
+        prefs.edit().putString("shift_rpm", b.toString()).apply(); shiftCar = c; shiftAt = rpm
+    }
+    fun onBestSound(k: String) { bestSound = k; prefs.edit().putString("best_sound", k).apply() }
+    fun onBestFile(u: android.net.Uri): Boolean = try {
+        appCtx.contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        prefs.edit().putString("best_file", u.toString()).apply(); onBestSound("file"); true
+    } catch (_: Exception) { false }
+    /** The new best sound; false when it is off, so the usual alert sound plays instead. */
+    fun playBest(failed: () -> Unit = {}): Boolean {
+        val own = prefs.getString("best_file", null)
+        when { bestSound == "cheer" -> alerts.play(null, failed); bestSound == "file" && own != null -> alerts.play(android.net.Uri.parse(own), failed); else -> return false }
+        return true
+    }
+    fun onGoal(n: Int) { goal = n; prefs.edit().putInt("goal_laps", n).apply(); countGoal() }
+    fun onGoalClean(v: Boolean) { goalClean = v; pref("goal_clean", v); countGoal() }
+    fun countGoal() {
+        val day = java.time.LocalDate.now(); goalDay = day
+        if (goal > 0) thread(isDaemon = true, name = "trace-goal") { goalN = Habits.goalDone(LapIndex.scanAll(lapsDir), day, goalClean) }
+    }
+    fun note(m: String) = say(m)
     private fun say(m: String) { log.add("[${SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(Date())}] $m") }
     private fun pref(k: String, v: Boolean) = prefs.edit().putBoolean(k, v).apply()
     fun onVoice(v: Boolean) {
         voiceOn = v; pref("voice", v)
-        if (v) { alerts.prepareVoice(); announcer.reset(); say("Voice alerts on -- fuel and tyre alerts will be spoken") } else say("Voice alerts muted")
+        if (v) { alerts.prepareVoice(); engineer.prepareVoice(); announcer.reset(); say("Voice alerts on -- fuel and tyre alerts will be spoken") } else say("Voice alerts muted")
     }
     fun onKeepAwake(v: Boolean) {
         keepAwake = v; pref("keep_awake", v); applyWake()
@@ -150,6 +196,19 @@ class LiveController(private val appCtx: Context) {
     fun onRemote(v: Boolean) { remoteOn = v; pref("remote", v); if (metricsOn) startMetrics() }
     fun onUpdate(v: Boolean) { updateOn = v; pref("update", v); say("Update check ${if (v) "on" else "off"} (it only asks GitHub for the latest release number)"); if (v) Updates.check(versionName()) }
     fun onAnalytics(v: Boolean) { analyticsOn = v; pref("analytics", v); say("Anonymous usage analytics ${if (v) "on" else "off"} (5 fields on tool launch, no telemetry content)") }
+    var persona by mutableStateOf(prefs.getString("persona", "standard") ?: "standard")
+    fun onPersona(v: String) { persona = v; Personas.now = v; prefs.edit().putString("persona", v).apply() }
+    /** Other programs that get a copy of every packet: "host:port", separated by commas. */
+    var forwardTo by mutableStateOf(prefs.getString("forward_to", "") ?: "")
+    fun onForward(v: String) { forwardTo = v; prefs.edit().putString("forward_to", v).apply(); applyForward() }
+    private fun applyForward() {
+        thread(isDaemon = true, name = "trace-forward") {
+            val specs = forwardTo.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+            val bad = client.forwarder.set(specs)
+            for (b in bad) say("Forward target skipped -- $b")
+            if (specs.size > bad.size) say("Forwarding telemetry to ${specs.size - bad.size} place${if (specs.size - bad.size == 1) "" else "s"}")
+        }
+    }
     fun onDebug(v: Boolean) { debugOn = v; pref("debug", v); say("Debug log ${if (v) "enabled" else "disabled"}") }
     fun versionName(): String = try { appCtx.packageManager.getPackageInfo(appCtx.packageName, 0).versionName ?: "0" } catch (_: Exception) { "0" }
     var ghostEnabled by mutableStateOf(prefs.getBoolean("ghost", true))
@@ -171,12 +230,33 @@ class LiveController(private val appCtx: Context) {
     private var deltaPrevLap = -1
     private var deltaLapStartT: Double? = null
     private var flashTick = 0
+    private var putBack = false
+
+    // ── a lap to chase, and the replay commentator ──
+    var chase by mutableStateOf(readChase())
+        private set
+    @Volatile private var chaseCurve: Challenge.Curve? = null
+    private fun readChase(): Challenge.Target? = try {
+        val o = org.json.JSONObject(prefs.getString("chase", "") ?: "")
+        Challenge.Target(File(o.getString("path")), o.getString("who"), o.getDouble("time_s"), "", o.getString("track"), o.getString("car"), true).takeIf { it.path.isFile }
+    } catch (_: Exception) { null }
+    fun onChase(t: Challenge.Target?) {
+        chase = t; chaseCurve = null
+        prefs.edit().putString("chase", if (t == null) "" else org.json.JSONObject().put("path", t.path.path).put("who", t.who).put("time_s", t.timeS).put("track", t.track).put("car", t.car).toString()).apply()
+        loadChase()
+    }
+    private fun loadChase() { val t = chase ?: return; thread(isDaemon = true, name = "trace-chase") { val c = try { Challenge.curve(t.path) } catch (_: Exception) { null }; if (chase === t) chaseCurve = c } }
+    var commentatorOn by mutableStateOf(prefs.getBoolean("commentator", false))
+    private val commentator = Commentator()
+    fun onCommentator(v: Boolean) { commentatorOn = v; pref("commentator", v) }
+    var raceOver by mutableStateOf(false)
+        private set
     private var wasConnected = false
     private var running = false
 
-    val client = TelemetryClient(ip) { p -> synchronized(lock) { events.check(p) } }
+    val client = TelemetryClient(ip) { p -> if (!hold) synchronized(lock) { events.check(p) } }
     /** dashboard._coach_lap: after a timed lap, log the coach's tips against the reference and arm the cues for the next lap. Never throws. */
-    private fun coachLap(samples: List<Map<String, Any?>>, refSamples: List<Map<String, Any?>>) {
+    private fun coachLap(samples: List<Map<String, Any?>>, refSamples: List<Map<String, Any?>>, lapS: Double, refS: Double) {
         try {
             val lapDf = Corners.frameFromSamples(samples) ?: return
             val refDf = Corners.frameFromSamples(refSamples) ?: return
@@ -184,32 +264,127 @@ class LiveController(private val appCtx: Context) {
             if (deltas.isNotEmpty()) post { say("${Corners.describeTimeLoss(deltas, 3)}  (vs your reference lap)") }
             val tips = Coach.analyse(lapDf, refDf)
             post { say(Coach.describe(tips)) }
-            synchronized(coachLock) { liveCoach.setTips(tips) }
+            synchronized(coachLock) { liveCoach.setTips(Coach.named(tips, lapDf)) }
+            if (lapS > 0 && refS > 0) speakReview(lapDf, refDf, lapS, refS)
         } catch (_: Exception) {}
     }
 
+    // -- which track is this (trackdetect.py) --
+    private val tracks = TrackDetect(read("course_ids.csv"), File(appCtx.filesDir, "track_fingerprints.json"), File(appCtx.filesDir, "track_fingerprints_shared.json"))
+    private val stray = Stray()
+    private val follow = Follow(tracks)
+    /** What the track box said before TRACE changed it: shown until you answer. */
+    var trackWas by mutableStateOf("")
+    fun onTrackChange(ok: Boolean) { val was = trackWas; trackWas = ""; if (!ok && was.isNotEmpty()) { tracks.refuse(track); onTrack(was) } }
+    private var trackAuto = false            // the box held an old track: fill in the new one without asking
+    private var trackSure = false
+    private val shapeLap = ArrayList<Pair<Double, Double>>()
+    private var shapeFrom = -1
+    /** "Looks like Suzuka Circuit": shown until you answer. */
+    var trackOffer by mutableStateOf("")
+    fun onTrackOffer(yes: Boolean) {
+        val name = trackOffer
+        trackOffer = ""
+        if (name.isEmpty()) return
+        if (!yes) tracks.refuse(name)
+        else if (track.isBlank()) { onTrack(name); say("Track set to $name (detected from the start line)") }
+    }
+    /** A whole lap says for certain which layout this is: several start on the same line. */
+    private fun shapeStep(lap: Int, x: Double, z: Double) {
+        if (lap != shapeFrom) {
+            val whole = shapeFrom > 0 && lap == shapeFrom + 1 && !putBack && shapeLap.size >= 100
+            if (lap < shapeFrom || lap <= 0) trackSure = false
+            if (whole && shapeWhole && !trackSure) correctTrack(TrackShape.layoutOf(DoubleArray(shapeLap.size) { shapeLap[it].first }, DoubleArray(shapeLap.size) { shapeLap[it].second }) ?: tracks.byLength(shapeLap, track))
+            shapeWhole = lap == shapeFrom + 1            // this lap is seen from its line
+            shapeFrom = lap
+            shapeLap.clear()
+        }
+        if (x != 0.0 || z != 0.0) shapeLap.add(x to z)
+    }
+    private var shapeWhole = false
+
+    /** You're driving on [name] ([sure]: a whole lap says so). Fixes the box if it is empty or says another known layout. */
+    private fun correctTrack(name: String?, sure: Boolean = true) {
+        if (name == null || tracks.refused(name)) return
+        trackSure = trackSure || sure
+        val was = track
+        if (TrackShape.sameRoad(was, name) || (was.isNotBlank() && !tracks.isLayout(was))) return
+        onTrack(name); trackOffer = ""
+        if (was.isNotBlank()) trackWas = was
+        say("Track set to $name" + (if (was.isNotBlank()) " instead of $was" else "") + " (from the road you drove)")
+    }
+
+    private fun learnTrack(name: String, lap: List<Map<String, Any?>>) {
+        if (!tracks.canLearn(name, lap)) return
+        val p = TrackDetect.fingerprint(lap) ?: return
+        if (!tracks.add(name, p) || !analyticsOn) return
+        val len = TrackDetect.length(lap)
+        thread(isDaemon = true, name = "trace-track") {
+            try {
+                Supa.call("POST", "/rest/v1/rpc/submit_track_fingerprint", org.json.JSONObject().put("p_name", name).put("p_course_id", tracks.courseId(name) ?: org.json.JSONObject.NULL)
+                    .put("p_x", p.x).put("p_z", p.z).put("p_heading", p.heading).put("p_length", Math.round(len * 10) / 10.0).toString())
+            } catch (_: Exception) {}
+        }
+    }
+    private fun fetchTracks() = thread(isDaemon = true, name = "trace-tracks") {
+        try {
+            val r = Supa.call("GET", "/rest/v1/track_fingerprints?select=layout_name%2Cx%2Cz%2Cheading&limit=5000")
+            if (r.ok) tracks.setShared(org.json.JSONArray(r.body))
+        } catch (_: Exception) {}
+    }
+
+    /** dashboard._speak_review: two spoken lines after a practice lap. In a race the engineer has the radio. */
+    private fun speakReview(lap: Frame, ref: Frame, lapS: Double, refS: Double) {
+        if (!voiceOn || engineer.racing || !engineer.settings.flag("REVIEW_SPEAK") || engineer.settings.flag("ENGINEER_QUALI", false)) return
+        val text = Reviews.lap(lap, emptyMap(), ref, lapS, refS).spoken.joinToString(" ")
+        if (engineer.settings.enabled) engineer.announce(text) else alerts.speak(text)
+    }
+
+    /** Something that isn't a race call (the setup lab): never over the engineer. */
+    fun sayWhenFree(text: String) {
+        say(text)
+        if (!voiceOn) return
+        if (engineer.settings.enabled) engineer.announce(text) else alerts.speak(text)
+    }
+
+    /** The last lap saved this session, or the newest one on the phone. */
+    fun lastLap(): File? = history.firstOrNull { !it.incomplete && it.file?.exists() == true }?.file
+        ?: LapIndex.scanAll(lapsDir).filter { !it.incomplete }.maxByOrNull { it.recordedAt }?.path
+
+    private val saver = java.util.concurrent.Executors.newSingleThreadExecutor()
     val recorder = Recorder(lapsDir, { msg -> post { log.add("[${SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(Date())}] $msg"); if (log.size > 500) log.removeAt(0) } },
         onLapSaved = { m ->
             post { history.add(0, m) }
+            countGoal()
+            val own = m.isPb && !m.incomplete && playBest { say("The new best sound couldn't be played. Pick another in MORE.") }
             if (m.isPb && !m.incomplete && notifyOn) {
                 val mm = (m.lapTimeS / 60).toInt(); val ss = m.lapTimeS - mm * 60
-                alerts.notify("New Personal Best", "${m.car} @ ${m.track}\n$mm:${"%06.3f".format(Locale.ROOT, ss)}")
+                alerts.notify("New Personal Best", "${m.car} @ ${m.track}\n$mm:${"%06.3f".format(Locale.ROOT, ss)}", sound = !own)
             }
         },
-        onLapComplete = { lap, ref -> coachLap(lap, ref) })
+        onLapComplete = { lap, ref, lapS, refS -> coachLap(lap, ref, lapS, refS) },
+        onFullLap = { name, lap -> learnTrack(name, lap) },
+        onRaceSaved = { ok -> summaryTick++; if (notifyOn) alerts.notify("Race Ended", if (ok) "Recording saved." else "Recording could NOT be saved -- check the log.") },
+        background = { job -> saver.execute { try { job() } catch (e: Throwable) { post { log.add("SAVE ERROR: ${e.javaClass.simpleName}: ${e.message}") } } } })
 
     private fun post(f: () -> Unit) = f()
     private fun read(n: String) = appCtx.assets.open(n).bufferedReader().readText()
     private fun ctx() = Recorder.Ctx(track, car, ((d["gear_ratios"] as? List<*>)?.map { (it as? Number)?.toDouble() ?: 0.0 }) ?: emptyList())
 
+    var replayOn by mutableStateOf(false)
+    /** Not kept: it switches off when the app closes. */
+    fun onReplay(v: Boolean) { replayOn = v; recorder.replay = v }
+
     init {
+        engineer.onNewTyres = { newTyres() }
         recorder.recordRate = rate
         if (metricsOn) startMetrics()
         if (webUiOn) startWebUi()
-        if (voiceOn) alerts.prepareVoice()
+        if (voiceOn) { alerts.prepareVoice(); engineer.prepareVoice() }
         if (updateOn) Updates.check(versionName())
         events.register("race_start") { recorder.onRaceStart(); raceRec = recorder.raceRecording }
-        events.register("race_end") { recorder.onRaceEnd(ctx()); raceRec = recorder.raceRecording; summaryTick++; if (notifyOn) alerts.notify("Race Ended", "Recording saved.") }
+        events.register("race_end") { recorder.onRaceEnd(ctx(), it); raceRec = recorder.raceRecording; if (events.timed.done) saveMinutes(0) }
+        recorder.timed = events.timed
         events.register("pause") { recorder.onPause() }
         events.register("resume") { recorder.onResume { gap -> deltaLapStartT = deltaLapStartT?.plus(gap) } }
     }
@@ -218,10 +393,14 @@ class LiveController(private val appCtx: Context) {
         if (running) return
         running = true
         applyWake()
-        client.start()
-        log.add("[${SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(Date())}] Heartbeat -> $ip:${TelemetryClient.SEND_PORT}  |  Listening on :${TelemetryClient.RECV_PORT}")
-        thread(isDaemon = true, name = "trace-poll") { while (running) { try { poll() } catch (_: Exception) {}; Thread.sleep(50) } }
-        thread(isDaemon = true, name = "trace-rec") { while (running) { try { synchronized(lock) { recorder.tick(client.latest, client.isConnected(), ctx()) }; recLapState = if (recorder.recording) 2 else if (recorder.waiting) 1 else 0; raceRec = recorder.raceRecording } catch (_: Exception) {}; Thread.sleep(16) } }
+        countGoal()
+        Personas.now = persona
+        loadChase()
+        if (demo == null) { fetchTracks(); if (forwardTo.isNotBlank()) applyForward(); client.start() } else client.play(demo.packets())
+        if (demo != null) say("Demo: two real laps, no console needed. Your own laps and settings aren't touched.")
+        else log.add("[${SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(Date())}] Heartbeat -> $ip:${TelemetryClient.SEND_PORT}  |  Listening on :${TelemetryClient.RECV_PORT}")
+        thread(isDaemon = true, name = "trace-poll") { while (running) { try { if (!hold) poll() } catch (_: Exception) {}; Thread.sleep(50) } }
+        thread(isDaemon = true, name = "trace-rec") { while (running) { if (!hold) try { if (shiftNow && client.isConnected() && !recorder.paused && shift.update(client.latest, shiftAt)) alerts.shiftBeep(); synchronized(lock) { recorder.tick(client.latest, client.isConnected(), ctx()) }; recLapState = if (recorder.recording) 2 else if (recorder.waiting) 1 else 0; raceRec = recorder.raceRecording } catch (_: Exception) {}; Thread.sleep(16) } }
     }
 
     fun stop() { running = false; releaseWake(); client.stop(); webUi.stop(); refreshWebAuth(); metrics.stop() }
@@ -233,7 +412,28 @@ class LiveController(private val appCtx: Context) {
     var promptTick by mutableStateOf(0)
     fun resolveIncomplete(save: Boolean) { synchronized(lock) { recorder.resolvePending(save) }; promptTick++ }
     fun toggleLap() { synchronized(lock) { if (recorder.recording || recorder.waiting) autoLap.onUserStop(); recorder.toggleLap((d["lap_number"] as? Number)?.toInt() ?: 0, ctx()) }; recLapState = if (recorder.recording) 2 else if (recorder.waiting) 1 else 0; promptTick++ }
-    fun toggleRace() { synchronized(lock) { if (recorder.raceRecording) { recorder.stopRace(false, ctx()); summaryTick++; if (notifyOn) alerts.notify("Race Ended", "Recording saved.") } else recorder.startRace() }; raceRec = recorder.raceRecording }
+    fun toggleRace() { synchronized(lock) { if (recorder.raceRecording) recorder.stopRace(false, ctx()) else { recorder.startRace(); pressedRecord = !replayOn && d["car_on_track"] == true && ((d["total_laps"] as? Number)?.toInt() ?: 0) == 0 } }; raceRec = recorder.raceRecording }
+
+    // ── races on time: GT7 sends no length for them, so TRACE asks ──
+    var askLength by mutableStateOf(false)
+        private set
+    private var pressedRecord = false          // Record Race was pressed in a race GT7 gives no length for
+    private fun saveMinutes(m: Int) { engineer.settings.set("minutes", "$m"); events.timed.minutes = m.toDouble(); engineer.reload() }
+    /** false when it isn't a length from 1 minute to 24 hours. */
+    fun onLength(text: String): Boolean {
+        val m = TimedRace.minutesOf(text) ?: return false
+        saveMinutes(m); events.timed.answer(m.toDouble()); pressedRecord = false; askLength = false
+        say("Timed race: $m minutes. It is recorded from the start and saved when you cross the line after time is up.")
+        return true
+    }
+    fun onNotTimed() { events.timed.skip(); pressedRecord = false; askLength = false }
+    private fun lengthStep(p: Packet, now: Double) {
+        val t = events.timed
+        t.minutes = engineer.settings.number("minutes", 0.0)          // also set in the strategy planner
+        if (t.minutes > 0 || t.done || t.skipped || ((p["total_laps"] as? Number)?.toInt() ?: 0) > 0) pressedRecord = false
+        askLength = pressedRecord || (!replayOn && t.ask(p, now))
+    }
+
     fun newTyres() { stint.resetStint(); log.add("Strategy: new tyre stint started") }
     fun discover(done: (String?) -> Unit) { thread { val f = TelemetryClient.discoverPsIp(); if (f != null) { ip = f; onIpChange() }; done(f) } }
 
@@ -259,9 +459,13 @@ class LiveController(private val appCtx: Context) {
         if (carId > 0 && !(carId == lastAutoCarId && car.isNotBlank())) {
             car = db.carName(carId).ifEmpty { "Unknown car (ID $carId)" }; lastAutoCarId = carId; client.decoder.car = car
         }
+        if (car != shiftCar) { shiftCar = car; shiftAt = shiftRpm(car) }
+        if (goal > 0 && goalDay != null && goalDay != java.time.LocalDate.now()) countGoal()      // past midnight: a new day, a new goal
         stint.update(curLap, totLap, fuelR, lastMs, listOf(n("tyre_temp_fl"), n("tyre_temp_fr"), n("tyre_temp_rl"), n("tyre_temp_rr")), n("speed_kmh"))
         strat = stint.snapshot()
         fuelPerLapFallback = recorder.fuelPerLap
+
+        if (totLap > 0 && curLap > totLap) raceOver = true else if (curLap > 0) raceOver = false      // no alerts after the flag
 
         flashTick = (flashTick + 1) % 4; flashOn = flashTick < 2
 
@@ -269,29 +473,46 @@ class LiveController(private val appCtx: Context) {
         val wx = n("world_x"); val wz = n("world_z")
         if (wx != 0.0 || wz != 0.0) {
             var pts = trackPts
-            if (pts.isNotEmpty()) { val (lx, lz) = pts.last(); if (sqrt((wx - lx) * (wx - lx) + (wz - lz) * (wz - lz)) > 500) { pts = emptyList(); log.add("Track map reset (position jump)") } }
+            if (pts.isNotEmpty()) { val (lx, lz) = pts.last()
+                if (n("speed_kmh") < 5.0 && sqrt((wx - lx) * (wx - lx) + (wz - lz) * (wz - lz)) > 60) putBack = true     // GT7 put the car back: no DELTA this lap
+                if (sqrt((wx - lx) * (wx - lx) + (wz - lz) * (wz - lz)) > 500) { pts = emptyList(); log.add("Track map reset (position jump)") } }
             if (pts.isEmpty() || abs(wx - pts.last().first) > 0.5 || abs(wz - pts.last().second) > 0.5) trackPts = pts + (wx to wz)
             else trackPts = pts
         }
 
+        // no track picked: recognise it from the start line
+        if (track.isNotBlank() && stray.feed(track, wx, wz, n("speed_kmh"), System.nanoTime() / 1e9)) {
+            say("You're not on $track any more. TRACE picks the track when you cross the start line.")
+            trackAuto = true; trackSure = false
+            onTrack("")
+        }
+        shapeStep(curLap, wx, wz)
+        follow.feed(wx, wz)?.let { if (!trackSure && !TrackShape.sameRoad(it, track)) correctTrack(it, false) }
+        if (track.isBlank()) { if (p["car_on_track"] == true) tracks.watch(curLap, wx, wz)?.let { if (trackAuto) { onTrack(it); say("Track set to $it (detected from the start line)") } else trackOffer = it } } else if (trackOffer.isNotEmpty()) trackOffer = ""
+
         // live delta
         val now = System.nanoTime() / 1e9
-        if (curLap != deltaPrevLap) { deltaLapStartT = now; deltaPrevLap = curLap }
+        val chased = chase?.takeIf { TraceUtil.sanitize(it.track) == TraceUtil.sanitize(track.trim()) }
+        if (chased != null && deltaPrevLap > 0 && curLap == deltaPrevLap + 1 && lastMs > 0 && !replayOn) sayWhenFree(Challenge.result(lastMs / 1000.0, chased.who, chased.timeS))
+        if (curLap != deltaPrevLap) { deltaLapStartT = now; deltaPrevLap = curLap; putBack = false }
         val trackPos = n("track_position")
         val curLapMs = (p["current_lap_ms"] as? Number)?.toInt()
-        val inLap = TraceUtil.lapClockRunning(curLap, totLap, recorder.paused, p["car_on_track"] as? Boolean ?: true, p["loading"] as? Boolean)
+        val inLap = TraceUtil.lapClockRunning(curLap, totLap, recorder.paused, (p["car_on_track"] as? Boolean ?: true) || replayOn, p["loading"] as? Boolean)
         curElapsed = when {
             !inLap -> { deltaLapStartT = null; 0.0 }
             curLapMs != null && curLapMs > 0 -> curLapMs / 1000.0
             deltaLapStartT != null -> now - deltaLapStartT!!
             else -> 0.0
         }
-        delta = if (track.isNotBlank() && curElapsed > 0.5 && trackPos > 0)
-            recorder.liveDelta(TraceUtil.sanitize(track.trim()), TraceUtil.sanitize(car.trim().ifEmpty { "unknown" }), curElapsed, trackPos) else null
+        delta = if (!putBack && track.isNotBlank() && curElapsed > 0.5 && trackPos > 0)
+            if (chased != null) chaseCurve?.gap(trackPos, curElapsed) else recorder.liveDelta(TraceUtil.sanitize(track.trim()), TraceUtil.sanitize(car.trim().ifEmpty { "unknown" }), curElapsed, trackPos) else null
 
         // metrics, spoken alerts, debug log
         metrics.update(p)
-        if (voiceOn && !recorder.paused) {
+        // while the race engineer has a race, the older spoken alerts and calls stay quiet
+        if (!replayOn) engineer.post(p + ("paused" to (recorder.paused || p["paused"] == true)), track, car)
+        val engineerRacing = engineer.racing
+        if (voiceOn && !recorder.paused && !replayOn && !engineerRacing) {
             val fpl = recorder.fuelPerLap
             val fuelLaps = strat.lapsOfFuel ?: if (fuelR > 0 && fpl > 0) fuelR / fpl else null
             val temps = listOf("tyre_temp_fl", "tyre_temp_fr", "tyre_temp_rl", "tyre_temp_rr").map { n(it) }.filter { it > 0 }
@@ -299,17 +520,19 @@ class LiveController(private val appCtx: Context) {
             if (fuelLaps != null && fuelLaps < 2) active.add("fuel")
             if (temps.any { it > 100 }) active.add("hot")
             if (temps.any { it < 60 }) active.add("cold")
+            if (raceOver || engineer.over || events.timed.done) active.clear()
             for (line in announcer.update(active, now, fuelLaps)) alerts.speak(line)
         }
+        if (commentatorOn && replayOn && voiceOn && !recorder.paused) commentator.feed(p, track, now).let { if (it.isNotEmpty()) alerts.speak(it) }
         // coach cue before a coached corner, else the engineer's pit call; shown on the web UI, spoken only with VOICE ALERTS on
         var radio: String? = null
-        if (!recorder.paused) {
+        if (!recorder.paused && !replayOn && !engineerRacing && !engineer.talking) {
             radio = synchronized(coachLock) { liveCoach.update(trackPos, n("speed_kmh")) }
             if (radio == null && totLap > 0 && curLap > 0) {
                 Engineer.pitCall(curLap, totLap, Engineer.snapOf(strat), lastCalled = radioLap)?.let { radio = it.first; radioLap = curLap }
             }
         }
-        radio?.let { radioText = it; radioUntil = now + 6.0; if (voiceOn) alerts.speak(it) }
+        radio?.let { radioText = it; radioUntil = now + 6.0; if (voiceOn) alerts.speak(Personas.lead(it)) }
         if (debugOn && now - lastDebug >= 2.0) {
             lastDebug = now
             say("[DEBUG] on_track=${p["car_on_track"]} paused=${recorder.paused} speed=${n("speed_kmh")} lap=$curLap/$totLap")
@@ -336,23 +559,25 @@ class LiveController(private val appCtx: Context) {
         val gh = if (ghostEnabled && key != null) synchronized(ghosts) { ghosts[key] } else null
         ghostGap = if (gh != null && curElapsed > 0.5) gh.gap(trackPos, curElapsed) else null
 
+        lengthStep(p, now)
         autoLapStep(p, now)
         webUi.update(p, true, if (curElapsed > 0) (curElapsed * 1000).toInt() else null, delta, ghostGap, strat, car, track,
-            coach = if (now < radioUntil) radioText else "", radio = if (now < radioUntil) radioText else "")
+            coach = if (now < radioUntil) radioText else "", radio = if (now < radioUntil) radioText else "",
+            engineer = Triple(engineer.text, engineer.urgent, engineer.banner()))
     }
 
     /** dashboard._auto_lap_step: arm Record Lap by itself while driving in a session without race laps. */
     private fun autoLapStep(p: Packet, now: Double) {
-        val inSession = AutoLap.inSession(p["car_on_track"] as? Boolean ?: false, p["loading"] as? Boolean ?: false, (p["total_laps"] as? Number)?.toInt() ?: 0)
+        val inSession = AutoLap.inSession(p["car_on_track"] as? Boolean ?: false, p["loading"] as? Boolean ?: false, (p["total_laps"] as? Number)?.toInt() ?: 0, replayOn) && !events.timed.racing(p)
         val can = AutoLap.canArm(inSession, recorder.paused, (p["speed_kmh"] as? Number)?.toDouble() ?: 0.0)
         val busy = recorder.recording || recorder.waiting || recorder.raceRecording || recorder.paused
-        when (autoLap.step(autoLapOn, inSession, can, busy && !autoLap.active, now)) {
+        when (autoLap.step(autoLapOn || replayOn, inSession, can, busy && !autoLap.active, now)) {
             AutoLap.Action.ARM -> synchronized(lock) {
                 recorder.startLap((p["lap_number"] as? Number)?.toInt() ?: 0)
                 recLapState = 1; say("Auto lap: armed -- recording starts at the next start/finish crossing")
             }
             AutoLap.Action.DISARM_OFF, AutoLap.Action.DISARM_ENDED -> synchronized(lock) {
-                val n = recorder.discardArmed(); recLapState = 0
+                val n = recorder.discardArmed(ctx()); recLapState = 0
                 say("Auto lap: " + (if (autoLapOn) "session ended" else "turned off") + (if (n > 0) " -- partial lap ($n samples) discarded" else ""))
             }
             AutoLap.Action.NONE -> {}
@@ -360,14 +585,18 @@ class LiveController(private val appCtx: Context) {
     }
 
     fun exportSession(): File? {
-        val laps = org.json.JSONArray()
-        for (m in recorder.lapsSaved) {
-            val f = m.optString("file", "")
-            laps.put(try { org.json.JSONObject(File(f).readText()) } catch (_: Exception) { m })
-        }
-        if (laps.length() == 0) { log.add("No laps recorded this session."); return null }
+        val laps = recorder.lapsSaved.toList()
+        if (laps.isEmpty()) { log.add("No laps recorded this session."); return null }
         val out = File(lapsDir.parentFile, "gt7_session_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(Date())}.json")
-        out.writeText(org.json.JSONObject().put("exported_at", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.ROOT).format(Date())).put("laps", laps).toString())
+        out.bufferedWriter().use { w ->                 // each lap file is copied across as it is, never held in memory
+            w.write("{\"exported_at\":\"${SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.ROOT).format(Date())}\",\"laps\":[")
+            laps.forEachIndexed { i, m ->
+                if (i > 0) w.write(",")
+                val f = File(m.optString("file", ""))
+                if (f.isFile && f.length() > 0) f.bufferedReader().use { it.copyTo(w) } else w.write(m.toString())
+            }
+            w.write("]}")
+        }
         log.add("Session exported: ${out.name}")
         return out
     }

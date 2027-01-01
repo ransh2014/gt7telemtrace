@@ -14,7 +14,8 @@ import pytest
 pytest.importorskip("websockets")
 from websockets.sync.client import connect  # noqa: E402
 
-from gt7telem import config, webui_server  # noqa: E402
+from gt7telem import config  # noqa: E402
+from gt7telem.web import webui_server  # noqa: E402
 
 
 def _free_port():
@@ -191,3 +192,22 @@ def test_browser_preconnect_is_not_logged_but_bad_requests_are(caplog):
                 break
             time.sleep(0.1)
         assert "opening handshake failed" in caplog.text
+
+
+def test_overlay_builder_is_served_and_new_widgets_exist():
+    port = _free_port()
+    assert webui_server.start(port)
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}/overlay/builder", timeout=5) as r:
+        body = r.read().decode()
+        assert r.status == 200 and "Overlay builder" in body and "/overlay" in body
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}/overlay?w=rpm,tyres,top,best,fsave,pit&s=1.5", timeout=5) as r:
+        page = r.read().decode()
+    for k in ("w-rpm", "w-tyres", "w-top", "w-best", "w-fsave", "w-pit"):
+        assert k in page
+    assert "src=\"http" not in page and "href=\"http" not in page      # still self-contained
+
+
+def test_frame_carries_fuel_save_percentage():
+    f = webui_server.build_frame(SNAP, {"strategy": {"spare_laps": -2.0, "laps_to_run": 10}})
+    assert abs(f["fsave"] - 23.8) < 0.05
+    assert webui_server.build_frame(SNAP, {"strategy": {}})["fsave"] is None

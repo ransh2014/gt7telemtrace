@@ -11,7 +11,8 @@ import pandas as pd
 import pytest
 from _fixtures import full_lap_data
 
-from gt7telem import cli, motec
+from gt7telem import cli
+from gt7telem.analysis import motec
 from gt7telem.core import actions, registry
 
 HEAD = "<I4xII20xI24xHII8sHHI4x16s16x16s16x64s64s64x64s64x1024xI66x64s126x"
@@ -212,9 +213,9 @@ def test_shared_action_and_cli(tmp_path, capsys):
 def test_the_export_is_offered_in_the_tk_window_and_the_terminal_ui():
     assert ("motec", registry.MOTEC_EXPORT_LABEL) in registry.LAP_ACTIONS
     root = Path(__file__).resolve().parents[1] / "src" / "gt7telem"
-    assert "registry.MOTEC_EXPORT_LABEL" in (root / "lap_analyst.py").read_text(encoding="utf-8")
+    assert "registry.MOTEC_EXPORT_LABEL" in (root / "windows" / "lap_analyst.py").read_text(encoding="utf-8")
     assert 'kind == "motec"' in (root / "tui" / "app.py").read_text(encoding="utf-8")
-    assert "export_motec" in (root / "lap_analyst.py").read_text(encoding="utf-8")
+    assert "export_motec" in (root / "windows" / "lap_analyst.py").read_text(encoding="utf-8")
 
 
 def test_reads_back_with_ldparser_when_it_is_installed(tmp_path):

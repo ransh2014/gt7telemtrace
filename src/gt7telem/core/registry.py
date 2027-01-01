@@ -4,8 +4,8 @@ front end forgets it."""
 
 from __future__ import annotations
 
-from .. import labels as L
-from .. import lap_charts, race_charts
+from ..analysis import lap_charts, race_charts
+from ..look import labels as L
 
 # (kind, label, colour key used by the Tk sidebar). Wording lives here once; Tk and the terminal both read it.
 LAP_TOOLS = [
@@ -24,7 +24,7 @@ RACE_TOOLS = [
 ]
 REPLAY_EXPORT_LABEL = L.TOOL_EXPORT_REPLAY3D
 
-MOTEC_EXPORT_LABEL = "Export to MoTeC (.ld)"   # desktop and terminal UI only; the Android app has no MoTeC export
+MOTEC_EXPORT_LABEL = "Export to MoTeC (.ld)"
 
 VIDEO_EXPORT_LABEL = "Export video overlay"    # desktop and terminal UI only; the Android app has no video export
 
@@ -60,6 +60,10 @@ SETTINGS = [
     ("KEEP_AWAKE_ENABLED", L.PREF_KEEP_AWAKE),
     ("LLM_ENABLED", L.PREF_LOCAL_AI),
 ]
+
+
+# Groups that draw from the pool of saved laps for this car and track (Lap A, Lap B, overlays and saved laps).
+POOL_GROUPS = ("Theoretical", "Lap Spread")
 
 
 def lap_groups() -> list[str]:

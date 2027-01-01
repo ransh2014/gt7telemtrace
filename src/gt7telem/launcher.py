@@ -26,14 +26,28 @@ import sys
 import threading
 import tkinter as tk
 import webbrowser
+from typing import TYPE_CHECKING
 
-from . import __version__, analytics, auth, config, lap_analyst, race_analyst, records, theme, updates
+from . import __version__, config
+from .core import demo
+from .core.lazyimport import lazy
+from .laps import backup, habits, lapbook, records, weekly
+from .look import labels as L
+from .look import theme
+from .online import analytics, auth, updates
+from .windows import backup_ui, driver_ui, garage_ui, paddock_ui, review_ui
 
 # Static imports so PyInstaller's analysis bundles these (and their deps:
 # numpy, pandas, matplotlib, pycryptodome) -- do NOT switch these back to
 # dynamic __import__() calls, PyInstaller can't see those.
-from . import dashboard as gt7telem
-from . import labels as L
+from .windows import dashboard as gt7telem
+
+# The analysts load when their card is clicked: they bring in pandas and matplotlib, which the menu and the Dashboard
+# don't need. PyInstaller finds them through the TYPE_CHECKING imports, so keep those static too.
+if TYPE_CHECKING:
+    from .windows import lap_analyst, race_analyst
+else:
+    lap_analyst, race_analyst = lazy("gt7telem.windows.lap_analyst"), lazy("gt7telem.windows.race_analyst")
 
 config.install_mac_buttons()   # macOS ignores Button colours; no-op elsewhere
 
@@ -64,6 +78,7 @@ else:
 WIN_W, WIN_H = 900, 650
 
 _uiq = queue.SimpleQueue()  # worker threads -> Tk thread (root.after() isn't thread-safe)
+_habit_lbl = None           # days in a row and "on this day", on the menu
 _status_lbl = None          # the "current" / "update available" label on the menu, if shown
 _update_res = None          # last updates.check() result for this process (None = nothing to show)
 _update_done = False
@@ -140,15 +155,16 @@ root = None
 _content = None   # the frame currently swapped into root (onboarding or menu)
 
 
-def _launch(tool, app_cls):
+def _launch(tool, app_cls, demo_of=None):
     global _content
-    analytics.track_launch(tool)
+    if demo_of is None:
+        analytics.track_launch(tool)
     root.destroy()
     _content = None   # widgets of the destroyed root; main() builds fresh ones
-    for mod in (gt7telem, lap_analyst, race_analyst):
-        mod.FROM_MENU = True   # tools opened from here get a "Menu" button that comes back
     try:
-        app = app_cls()
+        cls = app_cls()
+        sys.modules[(demo_of() if demo_of else cls).__module__].FROM_MENU = True   # tools opened from here get a "Menu" button that comes back
+        app = cls()
     except Exception as e:
         # The menu window is already gone -- say why, then come back to the menu
         # instead of exiting silently.
@@ -160,9 +176,13 @@ def _launch(tool, app_cls):
                                  parent=tmp)
         finally:
             tmp.destroy()
+        demo.stop()
         main()
         return
-    app.mainloop()
+    try:
+        app.mainloop()
+    finally:
+        demo.stop()
     if getattr(app, "_to_menu", False):
         main()   # "Menu" button: pick another tool without restarting
 
@@ -177,16 +197,43 @@ def launch_tui():
     main()
 
 
+def launch_demo():
+    """TRACE with no console: a live Dashboard fed from two recorded laps, or the Lap Analyst with both loaded."""
+    win = tk.Toplevel(root)
+    win.title("TRACE - Demo")
+    win.configure(bg=theme.BG)
+    win.resizable(False, False)
+    theme.heading(win, "Try TRACE without a console").pack(anchor="w", padx=24, pady=(20, 4))
+    tk.Label(win, text="Plays two real laps of Autumn Ring - Mini as if GT7 was running.\nYour own laps and settings aren't touched, and nothing is uploaded.",
+             fg=theme.MID, bg=theme.BG, font=(theme.BODY, 10), justify="left").pack(anchor="w", padx=24)
+    row = tk.Frame(win, bg=theme.BG)
+    row.pack(anchor="w", padx=24, pady=(16, 22))
+
+    def go(tool, app):
+        files = demo.start()
+
+        def ready():
+            a = app()()
+            if tool == "lap_analyst":
+                a.after(300, lambda: [a._load("a", str(files[0])), a._load("b", str(files[1]))])
+            return a
+        _launch(tool, lambda: ready, demo_of=app)
+    theme.button(row, "LIVE DASHBOARD", lambda: go("dashboard", lambda: gt7telem.App), main=True).pack(side="left")
+    theme.button(row, "LAP ANALYST", lambda: go("lap_analyst", lambda: lap_analyst.AnalystApp)).pack(side="left", padx=6)
+    win.transient(root)
+    win.bind("<Escape>", lambda _e: win.destroy())
+
+
 def launch_dashboard():
-    _launch("dashboard", gt7telem.App)
+    _launch("dashboard", lambda: gt7telem.App)
 
 
 def launch_lap_analyst():
-    _launch("lap_analyst", lap_analyst.AnalystApp)
+    _launch("lap_analyst", lambda: lap_analyst.AnalystApp)
 
 
 def launch_race_analyst():
-    _launch("race_analyst", race_analyst.AnalystApp)
+    _launch("race_analyst", lambda: race_analyst.AnalystApp)
 
 
 def _swap_content() -> tk.Frame:
@@ -239,16 +286,10 @@ def _show_onboarding(from_menu: bool = False):
     btn_row = tk.Frame(card, bg=BG)
     btn_row.pack(pady=(8, 0))
 
-    create_btn = tk.Button(
-        btn_row, text="Create Account", font=(theme.BODY, 11, "bold"),
-        bg=CYN, activebackground="#7cc4ba", fg=BG, activeforeground=BG,
-        bd=0, width=18, height=2, cursor="hand2")
+    create_btn = theme.button(btn_row, "CREATE ACCOUNT", None, main=True, font=(theme.MONO, 10, "bold"), padx=20, pady=10)
     create_btn.pack(side="left", padx=6)
 
-    skip_btn = tk.Button(
-        btn_row, text=("Back" if from_menu else "Skip for now"),
-        font=(theme.BODY, 11), bg=PANEL2, fg=DIM, activebackground=PANEL2,
-        activeforeground=FG, bd=0, width=14, height=2, cursor="hand2")
+    skip_btn = theme.button(btn_row, "BACK" if from_menu else "SKIP FOR NOW", None, bg=PANEL2, fg=FG, font=(theme.MONO, 10, "bold"), padx=20, pady=10)
     skip_btn.pack(side="left", padx=6)
 
     tk.Label(
@@ -394,6 +435,10 @@ def _show_menu():
     foot = tk.Frame(f, bg=BG)
     foot.pack(side="bottom", fill="x", pady=16)
 
+    # your own pages, in the middle above the small print
+    mine = tk.Frame(f, bg=BG)
+    mine.pack(side="bottom", pady=(8, 0))
+
     tk.Label(foot, text=L.FOOTER_NOTE,
               font=(theme.BODY, 8), fg=DIM2, bg=BG).pack(side="left", padx=24)
 
@@ -407,17 +452,42 @@ def _show_menu():
     tui_lbl.pack(side="right", padx=(0, 24))
     tui_lbl.bind("<Button-1>", lambda e: launch_tui())
 
-    records_lbl = tk.Label(foot, text=L.RECORDS,
-                           font=(theme.BODY, 9, "underline"), fg=DIM, bg=BG,
+    demo_lbl = tk.Label(foot, text="Try the demo", font=(theme.BODY, 9, "underline"), fg=CYN, bg=BG, cursor="hand2")
+    demo_lbl.pack(side="right", padx=(0, 24))
+    demo_lbl.bind("<Button-1>", lambda e: launch_demo())
+
+    global _habit_lbl
+    _habit_lbl = tk.Label(f, text="", font=(theme.BODY, 11), fg=CYN, bg=BG, wraplength=theme.px(820), justify="center")
+    _habit_lbl.pack(side="bottom", pady=(6, 0))
+    _habits()
+
+    records_lbl = tk.Label(mine, text=L.RECORDS,
+                           font=(theme.BODY, 11, "underline"), fg=FG, bg=BG,
                            cursor="hand2")
-    records_lbl.pack(side="right", padx=(0, 24))
+    records_lbl.pack(side="left", padx=14)
     records_lbl.bind("<Button-1>", lambda e: _show_records())
 
-    backup_lbl = tk.Label(foot, text=L.BACKUP_LAPS,
-                           font=(theme.BODY, 9, "underline"), fg=DIM, bg=BG,
+    progress_lbl = tk.Label(mine, text="Progress", font=(theme.BODY, 11, "underline"), fg=FG, bg=BG, cursor="hand2")
+    progress_lbl.pack(side="left", padx=14)
+    progress_lbl.bind("<Button-1>", lambda e: review_ui.ProgressWindow(root, config.load().get("LAPS_FOLDER")))
+
+    driver_lbl = tk.Label(mine, text="Driver", font=(theme.BODY, 11, "underline"), fg=FG, bg=BG, cursor="hand2")
+    driver_lbl.pack(side="left", padx=14)
+    driver_lbl.bind("<Button-1>", lambda e: driver_ui.DriverWindow(root, config.load().get("LAPS_FOLDER")))
+
+    garage_lbl = tk.Label(mine, text="Garage", font=(theme.BODY, 11, "underline"), fg=FG, bg=BG, cursor="hand2")
+    garage_lbl.pack(side="left", padx=14)
+    garage_lbl.bind("<Button-1>", lambda e: garage_ui.GarageWindow(root, config.load().get("LAPS_FOLDER")))
+
+    paddock_lbl = tk.Label(mine, text="Paddock", font=(theme.BODY, 11, "underline"), fg=FG, bg=BG, cursor="hand2")
+    paddock_lbl.pack(side="left", padx=14)
+    paddock_lbl.bind("<Button-1>", lambda e: paddock_ui.open_window(root, config.load().get("LAPS_FOLDER")))
+
+    backup_lbl = tk.Label(mine, text=L.BACKUP_LAPS,
+                           font=(theme.BODY, 11, "underline"), fg=FG, bg=BG,
                            cursor="hand2")
-    backup_lbl.pack(side="right", padx=(0, 24))
-    backup_lbl.bind("<Button-1>", lambda e: _do_backup_laps())
+    backup_lbl.pack(side="left", padx=14)
+    backup_lbl.bind("<Button-1>", lambda e: _show_backup())
 
     if not config.SUPABASE_ACCESS_TOKEN:
         link = tk.Label(foot, text=L.CREATE_ACCOUNT,
@@ -454,23 +524,45 @@ def _show_records():
     records.show_records(root, dict(bg=BG, panel=PANEL, fg=FG, dim=DIM, accent=CYN))
 
 
-def _do_backup_laps():
-    from tkinter import messagebox
+def _show_backup():
+    """Where backups go, how often, back up now, put one back (see backup_ui.py)."""
+    backup_ui.BackupWindow(root)
+
+
+def _habits():
+    """Days in a row and what you drove on this day, on the menu. Also really deletes the laps that waited 30 days."""
     def work():
         try:
-            path = config.backup_laps()
-        except Exception as e:
-            path = None
-            config.last_backup_error = f"{type(e).__name__}: {e}"
-        _post(done, path, getattr(config, "last_backup_error", None))
+            lapbook.purge()
+            folder = config.load().get("LAPS_FOLDER")
+            _post(_show_habits, {**habits.summary(folder), "week": weekly.monday_line(records.scan_laps(folder))})
+        except Exception:
+            pass
 
-    def done(path, err):
-        if path is None and err:
-            messagebox.showerror("Backup Laps", f"Backup failed:\n{err}", parent=root)
-        elif path is None:
-            messagebox.showinfo("Backup Laps", "No laps found to back up yet.", parent=root)
-        else:
-            messagebox.showinfo("Backup Laps", f"Saved to:\n{path}", parent=root)
+    threading.Thread(target=work, daemon=True).start()
+
+
+def _habit_text(h):
+    n = h["streak"]
+    row = "" if n < 2 else f"{n} days in a row" + ("." if h["driven_today"] else ". Drive today to keep it going.")
+    return "   ".join(x for x in (h.get("week", ""), row, h["on_this_day"]) if x)
+
+
+def _show_habits(h):
+    try:
+        if _habit_lbl is not None and _habit_lbl.winfo_exists():
+            _habit_lbl.config(text=_habit_text(h))
+    except tk.TclError:
+        pass                      # the menu has been swapped for another page
+
+
+def _auto_backup():
+    """The backup TRACE makes by itself, if it is switched on and due. Quiet: a failure must never get in the way."""
+    def work():
+        try:
+            backup.run_auto()
+        except Exception:
+            pass
 
     threading.Thread(target=work, daemon=True).start()
 
@@ -557,6 +649,7 @@ def main(argv=None):
         sys.exit(tui_main())
     root.title(L.window_title(L.LAUNCHER_WINDOW_TOOL, __version__))
     root.configure(bg=BG)
+    theme.style_ttk(root)   # scrollbars, tables and drop-downs in the windows opened from here
     root.resizable(True, True)
     theme.fit_window(root, WIN_W, WIN_H, 760, 560)
 
@@ -567,6 +660,7 @@ def main(argv=None):
 
     root.after(150, _poll_ui)
     _check_for_update()
+    root.after(300, _auto_backup)
 
     root.mainloop()
 

@@ -9,11 +9,12 @@ import java.time.ZoneId
 /** records.py + lap_analyst._scan_laps: a cheap index of the lap files the Dashboard saved. */
 object LapIndex {
     private const val HEAD_CHARS = 8192
-    private val SKIP_DIRS = setOf("races", "_session")
+    private val SKIP_DIRS = setOf("races", "replays", "challenges", "_session")
 
     class Row(
         val path: File, val car: String, val track: String, val date: String, val lapTime: String, val timeS: Double,
         val recordedAt: String, val incomplete: Boolean, val currentEra: Boolean, val mtime: Long,
+        val distanceM: Double = 0.0, val clean: Boolean? = null,
     )
 
     private val cache = HashMap<String, Pair<Long, Row?>>()
@@ -78,7 +79,7 @@ object LapIndex {
             row = Row(f,
                 (h["car_display"]?.toString()?.takeIf { it.isNotEmpty() } ?: h["car"]?.toString()?.takeIf { it.isNotEmpty() } ?: "Unknown car"),
                 (h["track_display"]?.toString()?.takeIf { it.isNotEmpty() } ?: h["track"]?.toString()?.takeIf { it.isNotEmpty() } ?: "Unknown track"),
-                dateOf(stamp, mt, true), if (lt > 0) LapMath.fmtTime(lt) else "", lt, stamp, h.truthy("incomplete"), LapMath.isCurrentEra(h), mt)
+                dateOf(stamp, mt, true), if (lt > 0) LapMath.fmtTime(lt) else "", lt, stamp, h.truthy("incomplete"), LapMath.isCurrentEra(h), mt, maxOf(0.0, numOf(h["lap_distance_m"])), h["clean"] as? Boolean)
         }
         cache[key] = mt to row
         return row

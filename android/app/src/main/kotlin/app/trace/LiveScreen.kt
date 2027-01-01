@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -35,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.trace.telemetry.Packet
 import app.trace.telemetry.TraceUtil
+import app.trace.telemetry.Units
 import app.trace.telemetry.TraceUtil.Band
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -72,12 +74,35 @@ fun LiveScreen(c: LiveController, onBack: () -> Unit) {
     if (fl == null && fuelR > 0 && c.recorder.fuelPerLap > 0) fl = fuelR / c.recorder.fuelPerLap
     val fuelLapsNum = fl ?: 999.0
     val temps = listOf("tyre_temp_fl", "tyre_temp_fr", "tyre_temp_rl", "tyre_temp_rr").map { p.d(it) }.filter { it > 0 }
-    val hasHot = temps.any { it > 100 }; val hasCold = temps.any { it < 60 }; val hasFuel = has && fuelLapsNum < 2
+    val quiet = c.raceOver; val hasHot = !quiet && temps.any { it > 100 }; val hasCold = !quiet && temps.any { it < 60 }; val hasFuel = !quiet && has && fuelLapsNum < 2
+
+    var page by remember { mutableStateOf<EngineerPage?>(null) }
+    val scroll = rememberScrollState()
+    var more by remember { mutableStateOf(false) }
+    var shoot by remember { mutableStateOf(false) }            // the picture is being taken: only the race information is on screen
+    val activity = LocalContext.current as? android.app.Activity
+    LaunchedEffect(shoot) {
+        if (shoot && activity != null) { scroll.scrollTo(0); delay(150); Screenshot.take(activity) { c.note(it); android.widget.Toast.makeText(activity, it, android.widget.Toast.LENGTH_LONG).show(); shoot = false } }
+        else shoot = false
+    }
+    if (more) return MorePage(c) { more = false }
+    when (page) {
+        EngineerPage.ASK -> return EngineerAskPage(c.engineer, c.lapsDir, c.track, c.car, { page = it }) { page = null }
+        EngineerPage.SETUP -> return EngineerSetupPage(c.engineer) { page = EngineerPage.ASK }
+        EngineerPage.LAB -> return SetupLabPage(c.lapsDir, { c.sayWhenFree(it) }) { page = EngineerPage.ASK }
+        EngineerPage.RACE -> return RaceScreenPage(c.engineer) { page = EngineerPage.ASK }
+        EngineerPage.REVIEW -> return LastLapPage(c) { page = null }
+        null -> {}
+    }
 
     Column(Modifier.fillMaxSize().background(D.bg).statusBarsPadding().navigationBarsPadding()
-        .verticalScroll(rememberScrollState()).padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        .verticalScroll(scroll).padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
 
-        ToolHeader(stringResource(R.string.title_live), D.hdr, D.acc, D.hi, D.tile, D.fg, onBack) {
+        if (shoot) Row(Modifier.fillMaxWidth().background(D.hdr).padding(12.dp, 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("TRACE", color = D.acc, fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text(listOf(c.car, c.track).filter { it.isNotBlank() }.joinToString("  ·  "), Modifier.weight(1f), color = D.fg, fontFamily = Body, fontSize = 13.sp, maxLines = 1)
+            Text(java.text.SimpleDateFormat("d MMM yyyy", Locale.ENGLISH).format(java.util.Date()), color = D.dim, fontFamily = Body, fontSize = 12.sp)
+        } else ToolHeader(stringResource(R.string.title_live), D.hdr, D.acc, D.hi, D.tile, D.fg, onBack) {
             Text(stringResource(if (online) R.string.status_online else R.string.status_offline), color = if (online) D.good else D.dim, fontFamily = Mono, fontSize = 11.sp, maxLines = 1)
         }
 
@@ -88,15 +113,54 @@ fun LiveScreen(c: LiveController, onBack: () -> Unit) {
             }
         }
 
-        Grid(2, 6.dp) {
-            DBtn(if (c.raceRec) stringResource(R.string.stop_race_recording) else stringResource(R.string.record_race), bg = if (c.raceRec) D.acc else D.tile, fg = if (c.raceRec) Color.White else D.fg) { c.toggleRace() }
-            DBtn(when (c.recLapState) { 1 -> stringResource(R.string.waiting_for_start_line); 2 -> stringResource(R.string.stop_recording); else -> stringResource(R.string.record_lap) },
-                bg = when (c.recLapState) { 1 -> D.amb; 2 -> D.acc; else -> D.tile }, fg = if (c.recLapState == 1) Color.Black else if (c.recLapState == 2) Color.White else D.fg) { c.toggleLap() }
-            DBtn(stringResource(R.string.session_summary)) { showSummary = true }
-            DBtn(stringResource(R.string.export_session)) { c.exportSession() }
+        if (c.askLength) Column(Modifier.fillMaxWidth().background(D.cold).padding(10.dp, 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            var typed by remember { mutableStateOf("") }
+            var bad by remember { mutableStateOf(false) }
+            Text("Is this a timed race? How long is it?", color = Color.White, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (m in app.trace.telemetry.TimedRace.PRESETS) DBtn("$m min", bg = D.good, fg = Color.White) { c.onLength("$m") }
+                DInput(typed, { typed = it.take(8); bad = false }, Modifier.weight(1f))
+                DBtn("Set") { bad = !c.onLength(typed) }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(if (bad) "1 minute to 24 hours" else "minutes, or 1:30 or 24h", Modifier.weight(1f), color = Color.White, fontFamily = Mono, fontSize = 11.sp)
+                DBtn("Not timed") { c.onNotTimed() }
+            }
         }
 
-        Column(Modifier.fillMaxWidth().background(D.hdr).padding(10.dp, 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (c.trackOffer.isNotEmpty()) Row(Modifier.fillMaxWidth().background(D.cold).padding(10.dp, 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Looks like ${c.trackOffer}. Use it as the track?", Modifier.weight(1f), color = Color.White, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            DBtn("Use it", bg = D.good, fg = Color.White) { c.onTrackOffer(true) }
+            DBtn("Not this") { c.onTrackOffer(false) }
+        }
+
+        if (c.trackWas.isNotEmpty()) Row(Modifier.fillMaxWidth().background(D.cold).padding(10.dp, 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Track changed to ${c.track} (was ${c.trackWas})", Modifier.weight(1f), color = Color.White, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            DBtn("OK", bg = D.good, fg = Color.White) { c.onTrackChange(true) }
+            DBtn("Put it back") { c.onTrackChange(false) }
+        }
+
+        c.chase?.let { t -> if (t.track.equals(c.track, true)) Text("Chasing ${t.who}: ${app.trace.telemetry.LapMath.fmtTime(t.timeS)}", Modifier.padding(horizontal = 4.dp), color = D.amb, fontFamily = Body, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+
+        if (c.goal > 0) Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val done = c.goalN >= c.goal
+            Text("TODAY  ${c.goalN} / ${c.goal} ${if (c.goalClean) "clean laps" else "laps"}${if (done) "  DONE" else ""}", color = if (done) D.good else D.fg, fontFamily = Body, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Box(Modifier.fillMaxWidth().height(6.dp).background(D.tile)) { Box(Modifier.fillMaxHeight().fillMaxWidth((c.goalN.toFloat() / c.goal).coerceIn(0f, 1f)).background(if (done) D.good else D.acc)) }
+        }
+
+        EngineerStrip(c.engineer) { page = it }
+
+        if (!shoot) Grid(2, 6.dp) {
+            DBtn(if (c.raceRec) stringResource(R.string.stop_race_recording) else stringResource(R.string.record_race), bg = if (c.raceRec) D.red else D.tile, fg = if (c.raceRec) Color.White else D.fg) { c.toggleRace() }
+            DBtn(when (c.recLapState) { 1 -> stringResource(R.string.waiting_for_start_line); 2 -> stringResource(R.string.stop_recording); else -> stringResource(R.string.record_lap) },
+                bg = when (c.recLapState) { 1 -> D.amb; 2 -> D.red; else -> D.tile }, fg = if (c.recLapState == 1) Color.Black else if (c.recLapState == 2) Color.White else D.fg) { c.toggleLap() }
+            DBtn(stringResource(R.string.session_summary)) { showSummary = true }
+            DBtn(stringResource(R.string.export_session)) { c.exportSession() }
+            DBtn("Screenshot") { shoot = true }
+            DBtn("MORE") { more = true }
+        }
+
+        if (!shoot) Column(Modifier.fillMaxWidth().background(D.hdr).padding(10.dp, 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Field(stringResource(R.string.console_ip)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     DInput(c.ip, { c.ip = it; c.onIpChange() }, Modifier.weight(1f))
@@ -129,14 +193,23 @@ fun LiveScreen(c: LiveController, onBack: () -> Unit) {
                 Check(stringResource(R.string.pref_top_lap_ghost), c.ghostEnabled) { c.onGhostToggle(it) }; Check(stringResource(R.string.pref_check_for_updates), c.updateOn) { c.onUpdate(it) }
                 Check(stringResource(R.string.pref_share_usage_data), c.analyticsOn) { c.onAnalytics(it) }; Check(stringResource(R.string.pref_debug_log), c.debugOn) { c.onDebug(it) }
             }
+            Field("ALERT VOICE") { Chooser(AP.Dark, "Who words the fuel and tyre alerts", Personas.ALL.map { it.value.label to it.key }, c.persona) { c.onPersona(it) } }
+            Field("FORWARD TO") {
+                var to by remember { mutableStateOf(c.forwardTo) }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    DInput(to, { to = it }, Modifier.weight(1f), color = D.fg)
+                    DBtn("SET", Modifier.width(60.dp)) { c.onForward(to.trim()) }
+                }
+            }
+            Text("Copies GT7's packets to another program, like 192.168.1.20:33741", color = D.dim, fontFamily = Mono, fontSize = 9.sp)
             // not a switch on Android: the local AI wording is a separate app (TRACE AI), never a setting of this one
             Text(stringResource(R.string.pref_local_ai) + "  (TRACE AI app)", color = D.dim, fontFamily = Mono, fontSize = 11.sp)
         }
 
         Row(Modifier.fillMaxWidth().background(D.pnl).padding(12.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.Bottom) {
-                Text("%.0f".format(Locale.ROOT, spd), color = D.hi, fontFamily = Impact, fontSize = 60.sp, maxLines = 1)
-                Text(stringResource(R.string.speed_unit), Modifier.padding(start = 4.dp, bottom = 10.dp), color = D.dim, fontFamily = Mono, fontSize = 12.sp)
+                Text("%.0f".format(Locale.ROOT, Units.speed(spd)), color = D.hi, fontFamily = Impact, fontSize = 60.sp, maxLines = 1)
+                Text(if (c.imperial) Units.speedUnit else stringResource(R.string.speed_unit), Modifier.padding(start = 4.dp, bottom = 10.dp), color = D.dim, fontFamily = Mono, fontSize = 12.sp)
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(stringResource(R.string.suggest), color = D.dim, fontFamily = Mono, fontSize = 10.sp)
@@ -155,7 +228,7 @@ fun LiveScreen(c: LiveController, onBack: () -> Unit) {
             Stat(stringResource(R.string.stat_best), TraceUtil.msToLapTime(bestMs), D.good)
             Stat(stringResource(R.string.stat_last), TraceUtil.msToLapTime(lastMs))
             Stat(stringResource(R.string.stat_grid), if (curPos > 0 && totPos > 0) "P$curPos/$totPos" else "--")
-            Stat(stringResource(R.string.stat_top_spd), if (topSpd != 0) "$topSpd km/h" else "--", D.hi)
+            Stat(stringResource(R.string.stat_top_spd), if (topSpd != 0) "${f(Units.speed(topSpd.toDouble()), 0)} ${Units.speedUnit}" else "--", D.hi)
             Stat(stringResource(R.string.stat_delta), if (deltaV != null) sf(deltaV, 2) + "s" else "--", if (deltaV == null) D.fg else if (deltaV > 0) D.red else D.good)
             Stat(stringResource(R.string.stat_vs_top), c.ghostGap?.let { sf(it, 2) + "s" } ?: "--", c.ghostGap?.let { if (it > 0) D.red else D.good } ?: D.fg)
         }
@@ -170,7 +243,7 @@ fun LiveScreen(c: LiveController, onBack: () -> Unit) {
         Frame(stringResource(R.string.frame_tyres)) { Grid(4, 8.dp) {
             for ((n, k, s) in listOf(Triple("FL", "tyre_temp_fl", "tyre_slip_fl"), Triple("FR", "tyre_temp_fr", "tyre_slip_fr"), Triple("RL", "tyre_temp_rl", "tyre_slip_rl"), Triple("RR", "tyre_temp_rr", "tyre_slip_rr"))) {
                 val t = p.d(k); val sl = if (p.containsKey(s)) p.d(s) else 1.0
-                Cell(n, if (t > 0) f(t, 0) + "C" else "--C", big = true, sub = "slip " + f(sl, 2), color = bandColor(TraceUtil.tempBand(t)), subColor = bandColor(TraceUtil.slipBand(sl)))
+                Cell(n, (if (t > 0) f(Units.temp(t), 0) else "--") + Units.tempLetter, big = true, sub = "slip " + f(sl, 2), color = bandColor(TraceUtil.tempBand(t)), subColor = bandColor(TraceUtil.slipBand(sl)))
             }
         } }
         Frame(stringResource(R.string.frame_suspension)) { Grid(4, 8.dp) {
@@ -183,10 +256,10 @@ fun LiveScreen(c: LiveController, onBack: () -> Unit) {
         Frame(stringResource(R.string.frame_engine)) {
             Grid(4, 8.dp) {
                 Cell("FUEL", fuelStr); Cell("FUEL LAPS", if (fuelLapsNum < 999) f(fuelLapsNum, 1) else "--")
-                Cell("BOOST bar", if (p.d("boost") > 0) f(p.d("boost"), 2) else "--"); Cell("OIL C*", f(p.d("oil_temp"), 0))
-                Cell("WATER C*", f(p.d("water_temp"), 0)); Cell("OIL bar", f(p.d("oil_pressure"), 1)); Cell("RIDE mm", f(p.d("ride_height_mm"), 0))
+                Cell("BOOST bar", if (p.d("boost") > 0) f(p.d("boost"), 2) else "--"); Cell("OIL ${Units.tempLetter}*", f(Units.temp(p.d("oil_temp")), 0))
+                Cell("WATER ${Units.tempLetter}*", f(Units.temp(p.d("water_temp")), 0)); Cell("OIL bar", f(p.d("oil_pressure"), 1)); Cell("RIDE mm", f(p.d("ride_height_mm"), 0))
             }
-            Text("* GT7 sends fixed values for these (85 / 110 C) -- not simulated", Modifier.padding(top = 4.dp), color = D.dim, fontFamily = Mono, fontSize = 8.sp)
+            Text("* GT7 sends fixed values for these (${f(Units.temp(85.0), 0)} / ${f(Units.temp(110.0), 0)} ${Units.tempLetter}) -- not simulated", Modifier.padding(top = 4.dp), color = D.dim, fontFamily = Mono, fontSize = 8.sp)
         }
         Frame(stringResource(R.string.frame_strategy)) {
             val rough = if (st.fuelBasisLaps < 3) "~" else ""
@@ -210,8 +283,10 @@ fun LiveScreen(c: LiveController, onBack: () -> Unit) {
                 Cell("TREND", st.trendSPerLap?.let { sf(it, 2) + "s/lap" } ?: "--", color = st.trendSPerLap?.let { if (it > 0.15) D.amb else D.fg } ?: D.dim)
                 Cell("TYRES", st.tyreState ?: "--", color = when (st.tyreState) { "Fresh", "Good" -> D.good; "Fading" -> D.amb; "Worn" -> D.red; else -> D.dim })
             }
+            val advice = app.trace.telemetry.Engineer.fuelAdvice(st.spareLaps, st.lapsToRun).savePct
+            if (advice != null && advice > 0) Text("BURN ${f(advice, 1)}% LESS to finish without stopping", Modifier.padding(top = 6.dp), color = D.amb, fontFamily = Mono, fontWeight = FontWeight.Bold, fontSize = 11.sp)
             val h = st.heat
-            Text(if (h != null) "Tyre temps last lap: front ${f(h.frontAvg, 0)}C / rear ${f(h.rearAvg, 0)}C  | hot ${f(h.pctHot, 0)}%  cold ${f(h.pctCold, 0)}% of the lap" else "Tyre temps last lap: --",
+            Text(if (h != null) "Tyre temps last lap: front ${f(Units.temp(h.frontAvg), 0)}${Units.tempLetter} / rear ${f(Units.temp(h.rearAvg), 0)}${Units.tempLetter}  | hot ${f(h.pctHot, 0)}%  cold ${f(h.pctCold, 0)}% of the lap" else "Tyre temps last lap: --",
                 Modifier.padding(top = 6.dp), color = D.dim, fontFamily = Mono, fontSize = 8.sp)
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Estimates from live data. GT7 sends no tyre wear; fuel burn-off hides some pace loss.", Modifier.weight(1f), color = D.dim, fontFamily = Mono, fontSize = 7.sp)
@@ -268,8 +343,8 @@ fun LiveScreen(c: LiveController, onBack: () -> Unit) {
         TrackMap(c.trackPts)
         Section(stringResource(R.string.lap_history))
         LapHistory(c)
-        Section(stringResource(R.string.log))
-        Column(Modifier.fillMaxWidth().heightIn(min = 96.dp).background(D.map).padding(8.dp)) {
+        if (!shoot) Section(stringResource(R.string.log))
+        if (!shoot) Column(Modifier.fillMaxWidth().heightIn(min = 96.dp).background(D.map).padding(8.dp)) {
             c.log.takeLast(12).forEach { Text(it, color = D.log, fontFamily = Mono, fontSize = 8.sp, lineHeight = 12.sp) }
         }
         Spacer(Modifier.height(16.dp))

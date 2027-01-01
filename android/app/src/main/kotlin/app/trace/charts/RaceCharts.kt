@@ -42,12 +42,13 @@ fun Ctx.raceOverview(): Fig {
     val p = ArrayList<Panel>()
     fun grid(x: Frame): String {
         val g = x["current_position"].filter { it > 0 }; val n = x["total_positions"].filter { it > 0 }
-        return if (g.isNotEmpty()) "P${g[0].toInt()}" + (if (n.isNotEmpty()) " of ${n[0].toInt()}" else "") else "--"
+        return if (g.isNotEmpty()) "P${g[0].toInt()}" + (if (n.isNotEmpty()) " of ${n[0].toInt()}" else "") +
+            (if (RaceLoader.positionIsLive(x)) ", finished P${g.last().toInt()}" else "") else "--"
     }
     var txt = "Grid (A): ${grid(d)}"
     if (b != null) txt += "\nGrid (B): ${grid(b)}"
-    p.add(XY(off = true, layers = listOf(TextL(0.5, 0.6, txt, FG, 12f, axes = true),
-        TextL(0.5, 0.25, "GT7 sends the starting grid slot only --\nno live race position", DIM, 8f, axes = true))))
+    p.add(XY(off = true, layers = listOfNotNull(TextL(0.5, 0.6, txt, FG, 12f, axes = true),
+        if (RaceLoader.positionIsLive(d)) null else TextL(0.5, 0.25, "GT7 sent the starting grid slot only --\nno live race position", DIM, 8f, axes = true))))
     val pit = arrayListOf<Layer>(FillL(d[X], d["pit_flag"], DoubleArray(d.n), ORG, 0.6f, Step.POST))
     pit.add(LineL(DoubleArray(0), DoubleArray(0), ORG, 1f, label = "A"))
     if (b != null) {

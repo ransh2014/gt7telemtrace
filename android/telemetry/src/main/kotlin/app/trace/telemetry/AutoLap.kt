@@ -32,7 +32,8 @@ class AutoLap {
         const val MIN_KPH = 5.0
         const val ARM_HOLD_S = 1.5
         const val LEAVE_HOLD_S = 3.0
-        fun inSession(onTrack: Boolean, loading: Boolean, totalLaps: Int) = !loading && onTrack && totalLaps == 0
+        /** GT7 doesn't always say a replay is on track, and a replayed race is fine too. */
+        fun inSession(onTrack: Boolean, loading: Boolean, totalLaps: Int, replay: Boolean = false) = !loading && (replay || (onTrack && totalLaps == 0))
         fun canArm(inSession: Boolean, paused: Boolean, speedKmh: Double) = inSession && !paused && speedKmh >= MIN_KPH
     }
 }

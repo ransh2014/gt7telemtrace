@@ -13,8 +13,8 @@ import pytest
 pytest.importorskip("websockets")
 from websockets.sync.client import connect  # noqa: E402
 
-from gt7telem import webui_auth, webui_server  # noqa: E402
-from gt7telem.webui_auth import DEVICE_COOKIE, SESSION_COOKIE, Auth  # noqa: E402
+from gt7telem.web import webui_auth, webui_server  # noqa: E402
+from gt7telem.web.webui_auth import DEVICE_COOKIE, SESSION_COOKIE, Auth  # noqa: E402
 
 
 class Clock:
@@ -234,7 +234,7 @@ def test_every_route_and_the_stream_reject_unauthenticated(remote):
 
 
 def test_login_page_style():
-    from gt7telem.webui_login import LOGIN_PAGE
+    from gt7telem.web.webui_login import LOGIN_PAGE
     for needle in ("#08080B", "font-family:'Anton'", "font-family:'Sora'", "font-family:'Manrope'",
                    "font-family:'JetBrains Mono'", 'id="code"', 'id="remember"', "Remember this device",
                    "X-Trace-Code"):

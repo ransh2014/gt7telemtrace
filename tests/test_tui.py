@@ -11,8 +11,8 @@ warnings.filterwarnings("ignore")
 
 from textual.widgets import DataTable, Select, TabbedContent  # noqa: E402
 
-from gt7telem import records  # noqa: E402
 from gt7telem.core import registry  # noqa: E402
+from gt7telem.laps import records  # noqa: E402
 from gt7telem.tui import app as tui  # noqa: E402
 
 
@@ -27,7 +27,7 @@ def folder(tmp_path, monkeypatch):
     monkeypatch.setattr(tui.udp, "get_snapshot", lambda: {})          # never open the real UDP sockets in tests
     monkeypatch.setattr(tui.udp, "is_connected", lambda: False)
     monkeypatch.setattr(tui.config, "save", lambda **kw: True)
-    monkeypatch.setattr("gt7telem.trackdetect.fetch_shared", lambda *a, **k: None)   # no network in tests
+    monkeypatch.setattr("gt7telem.data.trackdetect.fetch_shared", lambda *a, **k: None)   # no network in tests
     return tmp_path
 
 

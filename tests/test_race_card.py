@@ -7,9 +7,9 @@ import pytest
 from matplotlib.figure import Figure
 from test_corners import _lap
 
-from gt7telem import lap_analyst as la
-from gt7telem import race_analyst as ra
-from gt7telem import share_card
+from gt7telem.look import share_card
+from gt7telem.windows import lap_analyst as la
+from gt7telem.windows import race_analyst as ra
 
 
 def _samples_for_lap(lap_no, t0, speed_drop, pit=False):
@@ -185,7 +185,7 @@ def test_race_card_survives_a_bare_recording(tmp_path):
 
 
 def test_lap_and_race_cards_share_one_renderer():
-    from gt7telem import lap_charts, race_charts
+    from gt7telem.analysis import lap_charts, race_charts
     assert lap_charts.share_card is race_charts.share_card is share_card
     assert la._fmt_laptime(59.9996) == share_card.fmt_time(59.9996) == "1:00.000"
     assert share_card.fmt_time(None) == "--:--.---"

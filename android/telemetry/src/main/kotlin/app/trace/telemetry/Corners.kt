@@ -48,6 +48,8 @@ object Corners {
         val f = Frame(rows.size)
         for (col in listOf("track_position", "speed_kmh", "throttle", "brake", "steering", "t", "ang_y"))
             f[col] = DoubleArray(rows.size) { numOf(rows[it][col], 0.0) }
+        if (rows.any { it.containsKey("world_x") && it.containsKey("world_z") })
+            for (col in listOf("world_x", "world_z")) f[col] = DoubleArray(rows.size) { numOf(rows[it][col], 0.0) }
         val spd = f["speed_kmh"]; val ay = f["ang_y"]
         f["lat_g"] = DoubleArray(rows.size) { (ay[it] * spd[it] / 3.6 / 9.81).coerceIn(-4.0, 4.0) }
         return f
@@ -67,7 +69,9 @@ object Corners {
         for (r in runs) {
             if (merged.isNotEmpty() && pos[r[0]] - pos[merged.last()[1]] < MERGE_GAP_M) merged.last()[1] = r[1] else merged.add(r)
         }
-        val kept = merged.filter { pos[it[1]] - pos[it[0]] >= MIN_CORNER_M }
+        var kept: List<IntArray> = merged.filter { pos[it[1]] - pos[it[0]] >= MIN_CORNER_M }
+        val known = if (kept.isNotEmpty() && d.has("world_x") && d.has("world_z")) TrackShape.cornersOn(pos, d["world_x"], d["world_z"]) else emptyList()
+        if (known.isNotEmpty()) kept = split(kept, known, pos, lat)
         val out = ArrayList<Corner>()
         for ((k, ab) in kept.withIndex()) {
             val a = ab[0]; val b = ab[1]
@@ -83,10 +87,32 @@ object Corners {
             out.add(Corner(k + 1, pos[a], pos[b], pos[apex], brakePos, if (after >= 0) pos[after] else null,
                 spd[apex], if (zoneFirst >= 0) zonePeak else 0.0, brk[apex] > BRAKE_ON))
         }
+        val numbers = (if (known.isEmpty()) null else TrackShape.numberCorners(out.map { Triple(it.start, it.apex, it.end) }, known)) ?: return out
+        return out.zip(numbers).filter { it.second > 0 }.map { (c, n) -> Corner(n, c.start, c.end, c.apex, c.brakePos, c.throttlePos, c.minSpeed, c.brakePeak, c.trail) }
+    }
+
+    /** Esses are one long run of cornering: cut it where one known corner ends and the next bends the other way, unless both are one chicane by name. */
+    private fun split(runs: List<IntArray>, known: List<TrackShape.OnLap>, pos: DoubleArray, lat: DoubleArray): List<IntArray> {
+        fun mean(from: Int, to: Int): Double { var s = 0.0; for (q in from until to) s += lat[q]; return s / (to - from) }
+        val out = ArrayList<IntArray>()
+        for ((start, b) in runs.map { it[0] to it[1] }) {
+            var a = start
+            val here = known.filter { it.at in pos[a]..pos[b] }.map { Np.searchsorted(pos, it.at, false) to it.name }
+            for ((p, q) in here.zipWithNext()) {
+                val (i, name) = p; val (j, after) = q
+                if (j - i < 2 || (name.isNotEmpty() && name == after)) continue
+                var k = i
+                for (x in i..j) if (abs(lat[x]) < abs(lat[k])) k = x
+                if (mean(max(a, i - 1), min(lat.size, i + 2)) * mean(max(a, j - 1), min(lat.size, j + 2)) < 0 && min(pos[k] - pos[a], pos[b] - pos[k]) >= MIN_CORNER_M) {
+                    out.add(intArrayOf(a, k)); a = k + 1
+                }
+            }
+            out.add(intArrayOf(a, b))
+        }
         return out
     }
 
-    private fun timeBetween(d: Frame, p0: Double, p1: Double): Double {
+    internal fun timeBetween(d: Frame, p0: Double, p1: Double): Double {
         val pos = d["track_position"]; val t = d["t"]
         return Np.interp(p1, pos, t) - Np.interp(p0, pos, t)
     }
@@ -218,6 +244,34 @@ object Theoretical {
         val (pos, t) = curve(df)
         val edges = Np.linspace(pos[0], pos[pos.size - 1], nSectors + 1)
         return Np.diffN(Np.interp(edges, pos, t))
+    }
+
+    class Loose(val start: Double, val end: Double, val std: Double)
+    class Spread(val labels: List<String>, val pos: DoubleArray, val med: DoubleArray, val lo: DoubleArray, val hi: DoubleArray, val speedStd: DoubleArray,
+                 val brakeStd: DoubleArray, val zones: List<Loose>, val skipped: Int)
+
+    /** How your laps differ from each other along the track (lap_spread). Null with fewer than three usable laps. */
+    fun lapSpread(laps: List<Pair<String, Frame>>, points: Int = 200): Spread? {
+        fun length(df: Frame) = curve(df).first.let { it[it.size - 1] - it[0] }
+        var good = laps.filter { usable(it.second) && it.second.has("speed_kmh") }
+        if (good.size >= 2) {
+            val med = Np.median(DoubleArray(good.size) { length(good[it].second) })
+            good = good.filter { abs(length(it.second) - med) <= MAX_LENGTH_SPREAD * med }
+        }
+        if (good.size < 3) return null
+        val len = Np.median(DoubleArray(good.size) { length(good[it].second) })
+        val grid = Np.linspace(0.0, len, points)
+        fun sample(col: String) = good.map { (_, df) ->
+            val pos = curve(df).first
+            Np.interp(grid, DoubleArray(pos.size) { pos[it] - pos[0] }, if (df.has(col)) Np.nanToNum(df[col]) else DoubleArray(df.n))
+        }
+        fun across(m: List<DoubleArray>, f: (DoubleArray) -> Double) = DoubleArray(points) { i -> f(DoubleArray(m.size) { m[it][i] }) }
+        val spd = sample("speed_kmh")
+        val std = across(spd) { Np.std(it, 0) }
+        val per = max(1, Math.rint(100.0 / (len / points)).toInt())
+        val zones = (0 until points step per).map { a -> val b = min(points, a + per); Loose(grid[a], grid[b - 1], Np.mean(std.copyOfRange(a, b))) }.sortedByDescending { it.std }
+        return Spread(good.map { it.first }, grid, across(spd) { Np.median(it) }, across(spd) { Np.percentile(it, 10.0) }, across(spd) { Np.percentile(it, 90.0) }, std,
+            across(sample("brake")) { Np.std(it, 0) }, zones, laps.size - good.size)
     }
 
     fun theoreticalBest(laps: List<Pair<String, Frame>>, sectorM: Double = MICRO_SECTOR_M, zoneM: Double = ZONE_M): Result? {
